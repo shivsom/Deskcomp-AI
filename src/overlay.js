@@ -45,6 +45,7 @@ async function applyLook(next) {
     }
   }
   avatar.setMotion(next.motion);
+  avatar.idlePoses = next.idlePoses;
   try {
     await sound.microphone(next.mic);
   } catch {
@@ -52,6 +53,13 @@ async function applyLook(next) {
     $('words').textContent = 'I cannot hear you. Check that Windows lets me use the microphone.';
     fadeLater();
   }
+}
+
+// Nothing is drawn while she cannot be seen.
+const hidden = { gaming: false, away: false };
+function rest() {
+  if (hidden.gaming || hidden.away) avatar.stop();
+  else avatar.start();
 }
 
 const stage = {
@@ -122,8 +130,16 @@ const stage = {
     $('approve').hidden = true;
   },
   gaming({ on }) {
-    if (on) avatar.stop();
-    else avatar.start();
+    hidden.gaming = on;
+    rest();
+  },
+  away({ on }) {
+    hidden.away = on;
+    if (on) {
+      bubble(false);
+      avatar.strike(null);
+    }
+    rest();
   },
   chime() {
     sound.chime();
@@ -186,16 +202,47 @@ document.addEventListener('mouseleave', () => {
   avatar.pointer = { x: 0, y: 0 };
   if (!dragging) $('bar').classList.remove('on');
 });
+// A short press is a poke; anything longer or further is a drag.
+const TAP_MS = 280;
+const TAP_PIXELS = 6;
+let press = null;
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button) return;
   canvas.setPointerCapture(event.pointerId);
   dragging = true;
+  press = { x: event.screenX, y: event.screenY, at: event.timeStamp, zone: avatar.zone(event.clientX, event.clientY) };
   call('drag', true);
 });
-canvas.addEventListener('pointerup', () => {
-  dragging = false;
-  call('drag', false);
+canvas.addEventListener('pointermove', ({ screenX, screenY }) => {
+  if (!press || press.moved || Math.hypot(screenX - press.x, screenY - press.y) < TAP_PIXELS) return;
+  press.moved = true;
+  avatar.strike('held');
 });
+function letGo(event) {
+  if (!press) return;
+  const tapped = event.type === 'pointerup' && !press.moved && event.timeStamp - press.at < TAP_MS;
+  const { zone, moved } = press;
+  press = null;
+  dragging = false;
+  if (moved) avatar.strike(null);
+  call('drag', false);
+  if (tapped) poke(zone);
+}
+canvas.addEventListener('pointerup', letGo);
+canvas.addEventListener('pointercancel', letGo);
+
+async function poke(zone) {
+  const { move, face, line } = await call('touch', zone);
+  avatar.setFace(face);
+  avatar.play(move);
+  if (!line) return;
+  $('you').hidden = true;
+  status('');
+  $('words').textContent = line;
+  bubble(true);
+  fadeLater();
+}
+
 canvas.addEventListener('dblclick', () => stage.chat());
 canvas.addEventListener('contextmenu', () => call('settings'));
 window.addEventListener('resize', () => avatar.frame());

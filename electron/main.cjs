@@ -1,4 +1,4 @@
-const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, MessageChannelMain, nativeImage, net, protocol, screen, session, shell, Tray, utilityProcess } = require('electron');
+const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, Menu, MessageChannelMain, nativeImage, net, powerMonitor, protocol, screen, session, shell, Tray, utilityProcess } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -11,6 +11,8 @@ const { Reminders, Memory } = require('../core/reminders.cjs');
 const { MandarinPractice } = require('../core/mandarin.cjs');
 const { Google } = require('../core/google.cjs');
 const { Agent } = require('../core/agent.cjs');
+const { Touch } = require('../core/touch.cjs');
+const { offScreen } = require('../core/edge.cjs');
 const { Settings } = require('./settings.cjs');
 const { missingModels } = require('./models.cjs');
 const windows = require('./windows.cjs');
@@ -36,6 +38,10 @@ let memory;
 let reminders;
 let voice = null;
 let gaming = { on: false, auto: false };
+// Off the screen until he calls her. Only the microphone keeps working.
+let away = false;
+let lastContact = Date.now();
+const touch = new Touch();
 let approval = null;
 let photo = null;
 let exchange = { voice: false, done: true, quiet: true, listen: false };
@@ -68,17 +74,21 @@ function lockDown(window) {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 }
 
-function createOverlay() {
+function homeSpot(width, height) {
+  const spot = store.read('window.json', null);
+  const screens = screen.getAllDisplays().map(({ bounds }) => bounds);
+  if (spot && !offScreen({ ...spot, width, height }, { x: spot.x + width / 2, y: spot.y + height / 2 }, screens)) return { x: spot.x, y: spot.y };
   const { workArea } = screen.getPrimaryDisplay();
+  return { x: workArea.x + workArea.width - width - 16, y: workArea.y + workArea.height - height };
+}
+
+function createOverlay() {
   const { scale } = settings.values;
   const width = Math.round(SIZE.width * scale);
   const height = Math.round(SIZE.height * scale);
-  const spot = store.read('window.json', null);
-  const visible = spot && screen.getAllDisplays().some(({ bounds: b }) => spot.x > b.x - width / 2 && spot.x < b.x + b.width - width / 2 && spot.y > b.y - 50 && spot.y < b.y + b.height - 100);
   overlay = new BrowserWindow({
     width, height,
-    x: visible ? spot.x : workArea.x + workArea.width - width - 16,
-    y: visible ? spot.y : workArea.y + workArea.height - height,
+    ...homeSpot(width, height),
     transparent: true, frame: false, resizable: false, maximizable: false, fullscreenable: false, hasShadow: false, skipTaskbar: true, alwaysOnTop: true, show: false,
     webPreferences: preferences(),
   });
@@ -112,15 +122,62 @@ function refreshTray() {
     { label: 'Microphone', type: 'checkbox', checked: settings.values.mic, click: (item) => applySettings({ mic: item.checked }) },
     { type: 'separator' },
     { label: 'Settings', click: openSettings },
-    { label: 'Quit', click: () => app.quit() },
+    { label: 'Close Cai Lin completely', click: () => app.quit() },
   ]));
 }
 
 function showChat() {
   if (!overlay) return;
+  comeBack();
   overlay.show();
   overlay.focus();
   toOverlay({ type: 'chat' });
+}
+
+// ---------------------------------------------------------------- hiding
+
+/** She leaves the screen and stops drawing. Her name, the tray or the hotkey brings her back. */
+function goAway() {
+  if (away || !overlay) return;
+  away = true;
+  stopExchange();
+  toVoice({ type: 'rest' });
+  toOverlay({ type: 'away', on: true });
+  overlay.hide();
+  if ((!voice || !settings.values.mic) && process.platform === 'win32') tray?.displayBalloon({ iconType: 'info', title: 'Cai Lin is hidden', content: 'She cannot hear you right now. Press Ctrl+Alt+C or click her icon to bring her back.' });
+}
+
+function comeBack() {
+  lastContact = Date.now();
+  if (!away) return;
+  away = false;
+  placeOnScreen();
+  toOverlay({ type: 'away', on: false });
+  if (!gaming.on) overlay.showInactive();
+}
+
+/** Back to where she last stood, or the corner if that place is gone. */
+function placeOnScreen() {
+  const { width, height } = overlay.getBounds();
+  overlay.setBounds({ width, height, ...homeSpot(width, height) });
+}
+
+function watchPower() {
+  setInterval(() => {
+    const { batteryHide } = settings.values;
+    if (!batteryHide || away || gaming.on || !exchange.done || approval || !powerMonitor.isOnBatteryPower()) return;
+    if (Date.now() - lastContact > batteryHide * 60_000) goAway();
+  }, 20_000);
+  let greeted = 0;
+  const welcome = () => {
+    // Waking and unlocking come one after the other.
+    if (!settings.values.wakeWithWindows || gaming.on || Date.now() - greeted < 60_000) return;
+    greeted = Date.now();
+    comeBack();
+    toOverlay({ type: 'cue', face: 'happy', move: 'wave' });
+  };
+  powerMonitor.on('resume', welcome);
+  powerMonitor.on('unlock-screen', welcome);
 }
 
 // ---------------------------------------------------------------- modes
@@ -131,7 +188,7 @@ function setGaming(on, auto = false) {
   toVoice({ type: 'config', config: { gaming: on } });
   toOverlay({ type: 'gaming', on });
   if (on) overlay?.hide();
-  else overlay?.showInactive();
+  else if (!away) overlay?.showInactive();
   refreshTray();
 }
 
@@ -158,7 +215,8 @@ function applySettings(changes) {
   const { values } = settings;
   toVoice({ type: 'config', config: { voice: values.voice, speed: values.speed, sensitivity: values.sensitivity } });
   toOverlay({ type: 'settings', ...look() });
-  if ('startWithWindows' in changes && app.isPackaged) app.setLoginItemSettings({ openAtLogin: values.startWithWindows });
+  // Run from source, Windows has to be told where the project is as well.
+  if ('startWithWindows' in changes) app.setLoginItemSettings({ openAtLogin: values.startWithWindows, ...(app.isPackaged ? {} : { path: process.execPath, args: [`"${app.getAppPath()}"`] }) });
   if ('scale' in changes && overlay) {
     const { x, y, width, height } = overlay.getBounds();
     const next = { width: Math.round(SIZE.width * values.scale), height: Math.round(SIZE.height * values.scale) };
@@ -168,8 +226,8 @@ function applySettings(changes) {
 }
 
 const look = () => {
-  const { mic, motion, avatarFile } = settings.values;
-  return { mic, motion, avatar: avatarFile ? `app://custom/avatar.vrm?${encodeURIComponent(avatarFile)}` : 'avatar/cai-lin.vrm' };
+  const { mic, motion, avatarFile, idlePoses } = settings.values;
+  return { mic, motion, idlePoses, avatar: avatarFile ? `app://custom/avatar.vrm?${encodeURIComponent(avatarFile)}` : 'avatar/cai-lin.vrm' };
 };
 
 // ---------------------------------------------------------------- voice
@@ -196,13 +254,20 @@ function startVoice() {
 function onVoice(message) {
   if (message.type === 'wake') {
     stopExchange();
+    // While she is away, a sound that was only like her name must not bring her back.
+    if (away) return;
     if (gaming.on) toOverlay({ type: 'chime' });
+  } else if (message.type === 'called') {
+    if (!away) return;
+    comeBack();
+    toOverlay({ type: 'voice', state: 'wake' });
+    toOverlay({ type: 'cue', face: 'happy', move: 'greet' });
   } else if (message.type === 'heard') {
     toOverlay({ type: 'you', text: message.text });
     exchangeWith({ text: message.text, voice: true, speaker: message.speaker, tone: message.tone });
   } else if (message.type === 'enrolled') store.write('voiceprint.json', message.voiceprint);
   else if (message.type === 'error') store.log({ tool: 'voice', summary: 'Error', outcome: message.message });
-  if (['wake', 'listening', 'resting', 'ready', 'heard'].includes(message.type)) toOverlay({ type: 'voice', state: message.type });
+  if (!away && ['wake', 'listening', 'resting', 'ready', 'heard'].includes(message.type)) toOverlay({ type: 'voice', state: message.type });
   if (['enrolling', 'enrolled', 'resting'].includes(message.type)) toSettings(message.type === 'enrolled' ? { type: 'enrolled' } : message);
 }
 
@@ -228,6 +293,7 @@ function stopExchange() {
 
 function exchangeWith(input) {
   stopExchange();
+  lastContact = Date.now();
   exchange = { voice: Boolean(input.voice), done: false, quiet: true, listen: false };
   toOverlay({ type: 'thinking' });
   agent.turn(input);
@@ -248,11 +314,12 @@ function onAgent(event) {
 
 /** Once she has finished speaking, he can answer without saying her name again. */
 function followUp() {
-  if (!exchange.done || !exchange.quiet || !settings.values.mic) return;
+  if (away || !exchange.done || !exchange.quiet || !settings.values.mic) return;
   if (exchange.voice || exchange.listen) toVoice({ type: 'listen', patience: exchange.listen ? 12_000 : FOLLOW_UP_MS });
 }
 
 function announce(text) {
+  comeBack();
   if (!gaming.on) overlay?.showInactive();
   toOverlay({ type: 'cue', face: 'happy', move: 'greet' });
   toOverlay({ type: 'thinking' });
@@ -357,7 +424,7 @@ function connectPages() {
     voice?.kill();
     voice = null;
     startVoice();
-    if (!settings.get('claudeKey') && !settings.get('openaiKey') && !settings.values.localModel && !settings.values.claudeSignIn) openSettings();
+    if (!settings.get('claudeKey') && !settings.get('openaiKey') && !settings.get('openrouterKey') && !settings.values.localModel && !settings.values.claudeSignIn) openSettings();
     return look();
   });
   handle('say', 'overlay', (text) => exchangeWith({ text: String(text).slice(0, 8000) }));
@@ -380,7 +447,13 @@ function connectPages() {
   handle('solid', 'overlay', (solid) => overlay.setIgnoreMouseEvents(!solid, { forward: true }));
   handle('drag', 'overlay', (on) => {
     clearInterval(drag);
-    if (!on) return store.write('window.json', overlay.getBounds());
+    if (!on) {
+      const screens = screen.getAllDisplays().map(({ bounds }) => bounds);
+      if (settings.values.edgeHide && offScreen(overlay.getBounds(), screen.getCursorScreenPoint(), screens)) goAway();
+      else store.write('window.json', overlay.getBounds());
+      return;
+    }
+    lastContact = Date.now();
     const start = screen.getCursorScreenPoint();
     const bounds = overlay.getBounds();
     drag = setInterval(() => {
@@ -389,6 +462,19 @@ function connectPages() {
     }, 16);
   });
 
+  handle('touch', 'overlay', (zone) => {
+    lastContact = Date.now();
+    const { line, ...reaction } = touch.react(String(zone));
+    // She does not talk over herself, or over a question on the screen.
+    if (!line || !exchange.done || !exchange.quiet || approval) return reaction;
+    if (voice) {
+      exchange = { voice: false, done: true, quiet: false, listen: false };
+      toVoice({ type: 'say', text: line });
+    }
+    return { ...reaction, line };
+  });
+
+  handle('quit', 'settings', () => app.quit());
   handle('state', 'settings', settingsState);
   handle('save', 'settings', (changes) => {
     applySettings(changes);
@@ -447,6 +533,7 @@ app.whenReady().then(() => {
   createOverlay();
   createTray();
   watchForGames();
+  watchPower();
   globalShortcut.register('Control+Alt+C', showChat);
   globalShortcut.register('Control+Alt+G', () => setGaming(!gaming.on));
   setInterval(() => {

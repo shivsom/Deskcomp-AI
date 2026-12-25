@@ -1,4 +1,4 @@
-// One interface over Claude, GPT and a local model. Messages use Claude's
+// One interface over Claude, GPT, OpenRouter and a local model. Messages use Claude's
 // block format inside the app and are translated for the others.
 
 const Anthropic = require('@anthropic-ai/sdk');
@@ -57,15 +57,19 @@ class Claude {
   }
 }
 
-/** GPT, or any local server that speaks the same protocol (Ollama, LM Studio). */
+const NO_TOOLS = '\n\nYou have no tools right now, so you can only talk. If he asks you to do something on the computer, say that this model cannot, and that he can pick one that supports tools.';
+
+/** GPT, OpenRouter, or a local server that speaks the same protocol (Ollama, LM Studio). */
 class OpenAICompatible {
   constructor({ name, baseUrl, apiKey }) {
     this.name = name;
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    // People often leave off the /v1 that Ollama and LM Studio need.
+    this.baseUrl = baseUrl.replace(/\/+$/, '').replace(/^(https?:\/\/[^/]+)$/, '$1/v1');
     this.apiKey = apiKey;
   }
 
-  async send({ system, messages, tools, model, onText, signal }) {
+  async send(request) {
+    const { system, messages, tools, model, onText, signal } = request;
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       signal,
@@ -74,26 +78,30 @@ class OpenAICompatible {
         model,
         stream: true,
         messages: [{ role: 'system', content: system }, ...messages.flatMap(toOpenAI)],
-        tools: tools.map(({ name, description, input_schema }) => ({ type: 'function', function: { name, description, parameters: input_schema } })),
+        ...(tools.length ? { tools: tools.map(({ name, description, input_schema }) => ({ type: 'function', function: { name, description, parameters: input_schema } })) } : {}),
       }),
     });
     if (!response.ok) {
-      const error = new Error(`${this.name} answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+      const problem = (await response.text()).slice(0, 300);
+      // Many small and fine-tuned models can chat but not use tools.
+      if (tools.length && [400, 404].includes(response.status) && /tool/i.test(problem)) return this.send({ ...request, system: system + NO_TOOLS, tools: [] });
+      const error = new Error(`${this.name} answered ${response.status}: ${problem}`);
       error.status = response.status;
       throw error;
     }
     let text = '';
     let stop = '';
     const calls = [];
+    const show = withoutThoughts((words) => {
+      text += words;
+      onText?.(words);
+    });
     for await (const event of serverEvents(response.body)) {
       if (event.error) throw new Error(event.error.message ?? 'The model stopped with an error.');
       const choice = event.choices?.[0];
       if (!choice) continue;
       stop = choice.finish_reason ?? stop;
-      if (choice.delta?.content) {
-        text += choice.delta.content;
-        onText?.(choice.delta.content);
-      }
+      if (choice.delta?.content) show(choice.delta.content);
       for (const part of choice.delta?.tool_calls ?? []) {
         const call = (calls[part.index ?? 0] ??= { id: '', name: '', json: '' });
         call.id ||= part.id ?? '';
@@ -101,6 +109,7 @@ class OpenAICompatible {
         call.json += part.function?.arguments ?? '';
       }
     }
+    show('', true);
     // A reply cut off by length can hold half a call; that must not run.
     const complete = stop === 'length' || stop === 'content_filter' ? [] : calls.filter(Boolean);
     const parsed = complete.map((call, i) => ({ id: call.id || `call_${i}`, name: call.name, input: parseJson(call.json) }));
@@ -110,6 +119,31 @@ class OpenAICompatible {
     ];
     return { content, calls: parsed, stop, readOutside: false, cost: 0 };
   }
+}
+
+/** Some local models write their reasoning first, inside <think> tags. It is dropped. */
+function withoutThoughts(emit) {
+  let held = '';
+  let state = 'start';
+  return (words, last = false) => {
+    if (state === 'open') return words && emit(words);
+    held += words;
+    if (state === 'start') {
+      const begun = held.trimStart();
+      if (begun.startsWith('<think>')) state = 'thinking';
+      else if (last || !'<think>'.startsWith(begun)) {
+        state = 'open';
+        if (held) emit(held);
+      }
+    }
+    if (state === 'thinking') {
+      const end = held.indexOf('</think>');
+      if (end === -1) return;
+      state = 'open';
+      const rest = held.slice(end + 8).trimStart();
+      if (rest) emit(rest);
+    }
+  };
 }
 
 function parseJson(json) {
@@ -172,9 +206,10 @@ function route(settings, text) {
   const list = {
     claude: settings.claudeKey || settings.claudeSignIn ? { make: () => new Claude({ apiKey: settings.claudeKey }), model: hard ? settings.claudeStrong : settings.claudeChat, effort: hard ? 'medium' : 'low' } : null,
     openai: settings.openaiKey ? { make: () => new OpenAICompatible({ name: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: settings.openaiKey }), model: settings.openaiModel } : null,
+    openrouter: settings.openrouterKey && settings.openrouterModel ? { make: () => new OpenAICompatible({ name: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', apiKey: settings.openrouterKey }), model: settings.openrouterModel } : null,
     local: settings.localModel ? { make: () => new OpenAICompatible({ name: 'local', baseUrl: settings.localUrl }), model: settings.localModel } : null,
   };
-  const order = [settings.provider, 'claude', 'openai', 'local'];
+  const order = [settings.provider, 'claude', 'openai', 'openrouter', 'local'];
   return [...new Set(order)].map((name) => list[name] && { name, hard, ...list[name] }).filter(Boolean);
 }
 

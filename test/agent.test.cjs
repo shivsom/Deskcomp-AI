@@ -216,3 +216,52 @@ test('a spoken folder request works without a place and without the final d', ()
   assert.ok(!calls('make a folder named a and write a poem in it'));
   assert.ok(!calls('make a folder for my tax papers'));
 });
+
+test('OpenRouter and local models: route, thoughts dropped, chat without tools', async (t) => {
+  const { route } = require('../core/llm.cjs');
+  const [first] = route({ provider: 'openrouter', openrouterKey: 'k', openrouterModel: 'openrouter/free', localModel: 'm', localUrl: 'http://127.0.0.1:1' }, 'hi');
+  assert.equal(first.name, 'openrouter');
+  assert.equal(first.model, 'openrouter/free');
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    sent.push({ url, ...JSON.parse(body) });
+    if (sent.at(-1).tools) return new Response('{"error":"m does not support tools"}', { status: 400 });
+    const lines = ['<thi', 'nk>secret plan</th', 'ink>\n\nHello', ' there'].map((content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+    return new Response(`: OPENROUTER PROCESSING\n\n${lines.join('')}data: [DONE]\n\n`);
+  });
+  const model = new OpenAICompatible({ name: 'local', baseUrl: 'http://localhost:11434' });
+  let shown = '';
+  const answer = await model.send({ system: 's', messages: [{ role: 'user', content: 'hi' }], tools: [{ name: 'x', description: '', input_schema: {} }], model: 'm', onText: (text) => (shown += text) });
+  assert.equal(shown, 'Hello there');
+  assert.equal(answer.content[0].text, 'Hello there');
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].system ?? sent[1].messages[0].content, /no tools right now/);
+  assert.equal(sent[1].url, 'http://localhost:11434/v1/chat/completions');
+});
+
+test('pokes answer by body part, stay quiet between lines, and tire her out', () => {
+  const { Touch, REACTIONS } = require('../core/touch.cjs');
+  const { MOVES } = require('../core/reply.cjs');
+  let now = 0;
+  const touch = new Touch({ now: () => now, random: () => 0 });
+  assert.equal(touch.react('head').move, 'petted');
+  now = 1000;
+  assert.equal(touch.react('hand').line, '');
+  now = 9000;
+  assert.ok(touch.react('legs').line);
+  const moves = Array.from({ length: 6 }, () => touch.react('head').move);
+  assert.ok(moves.includes('crossed'));
+  assert.ok(REACTIONS.head.length && MOVES.length);
+});
+
+test('dropping her at the outer edge hides her, but not between two screens', () => {
+  const { offScreen } = require('../core/edge.cjs');
+  const one = { x: 0, y: 0, width: 1920, height: 1080 };
+  const two = { x: 1920, y: 0, width: 1920, height: 1080 };
+  const size = { width: 400, height: 640 };
+  assert.equal(offScreen({ x: 1500, y: 440, ...size }, { x: 1700, y: 700 }, [one]), false);
+  assert.equal(offScreen({ x: 1719, y: 300, ...size }, { x: 1919, y: 600 }, [one]), true);
+  assert.equal(offScreen({ x: 700, y: 900, ...size }, { x: 900, y: 1000 }, [one]), true);
+  assert.equal(offScreen({ x: 700, y: 560, ...size }, { x: 900, y: 1079 }, [one]), true);
+  assert.equal(offScreen({ x: 1719, y: 300, ...size }, { x: 1919, y: 600 }, [one, two]), false);
+});

@@ -18,8 +18,8 @@ const LOOK_BACK = 1.8;
 // How the name comes out of different mouths, in the wake model's phonemes.
 const WAKE = ['K AY1 L IH1 N', 'K AY1 L IY1 N', 'K EY1 L IH1 N', 'K AY1 L IH2 N', 'K AY1 L IH0 N', 'T S AY1 L IH1 N', 'S AY1 L IH1 N', 'c ǎi l ín', 'c ài l ín', 'k ǎi l ín'];
 
-// Kokoro voices: Heart for English, Xiaoyi for Mandarin.
-const KOKORO = { en: 3, zh: 48 };
+// Xiaoyi, a Mandarin voice that also speaks English, so she always sounds like herself.
+const KOKORO_VOICE = 48;
 
 const TONES = { HAPPY: 'happy', SAD: 'sad', ANGRY: 'annoyed', FEARFUL: 'worried', SURPRISED: 'surprised' };
 
@@ -80,7 +80,7 @@ class Voice {
     const light = this.config.gaming || this.config.voice === 'light';
     if (light) {
       return {
-        voice: () => 0,
+        voice: 0,
         engine: this.need('lightTts', () => new sherpa.OfflineTts({
           model: { matcha: { acousticModel: this.at('matcha', 'model-steps-3.onnx'), vocoder: this.at('vocos.onnx'), lexicon: this.at('matcha', 'lexicon.txt'), tokens: this.at('matcha', 'tokens.txt'), dataDir: this.at('matcha', 'espeak-ng-data') }, numThreads: 1, provider: 'cpu' },
           maxNumSentences: 1,
@@ -88,7 +88,7 @@ class Voice {
       };
     }
     return {
-      voice: (text) => (/[\u4e00-\u9fff]/.test(text) && !/[a-z]{3}/i.test(text) ? KOKORO.zh : KOKORO.en),
+      voice: KOKORO_VOICE,
       engine: this.need('naturalTts', () => new sherpa.OfflineTts({
         model: {
           kokoro: { model: this.at('kokoro', 'model.onnx'), voices: this.at('kokoro', 'voices.bin'), tokens: this.at('kokoro', 'tokens.txt'), dataDir: this.at('kokoro', 'espeak-ng-data'), dictDir: this.at('kokoro', 'dict'), lexicon: `${this.at('kokoro', 'lexicon-us-en.txt')},${this.at('kokoro', 'lexicon-zh.txt')}` },
@@ -155,6 +155,7 @@ class Voice {
     const { text, emotion = '' } = recognizer.getResult(stream);
     const request = this.woken ? afterName(text) : text;
     if (request === null) return this.rest('false alarm');
+    if (this.woken) this.post({ type: 'called' });
     if (!/[\p{L}\p{N}]/u.test(request)) {
       // A cough, or just her name: keep waiting for the request.
       this.woken = false;
@@ -209,7 +210,7 @@ class Voice {
       const { text, slow } = this.queue.shift();
       try {
         const { engine, voice } = this.tts();
-        const sound = await engine.generateAsync({ text, sid: voice(text), speed: (slow ? 0.7 : 1) * this.config.speed, enableExternalBuffer: false });
+        const sound = await engine.generateAsync({ text, sid: voice, speed: (slow ? 0.7 : 1) * this.config.speed, enableExternalBuffer: false });
         if (epoch === this.epoch && sound.samples.length) this.play({ type: 'sound', epoch, samples: sound.samples, sampleRate: sound.sampleRate });
       } catch (error) {
         this.post({ type: 'error', message: error.message });

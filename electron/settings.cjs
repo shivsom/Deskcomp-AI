@@ -9,6 +9,7 @@ const DEFAULTS = {
   openaiModel: 'gpt-5.4-mini',
   localUrl: 'http://127.0.0.1:11434/v1',
   localModel: '',
+  openrouterModel: 'openrouter/free',
   dailyLimit: 1,
   mic: true,
   voice: 'natural',
@@ -20,9 +21,13 @@ const DEFAULTS = {
   fpsKeys: 'alt+r',
   autoGaming: true,
   startWithWindows: false,
+  wakeWithWindows: true,
+  idlePoses: true,
+  edgeHide: true,
+  batteryHide: 10,
 };
 
-const SECRETS = ['claudeKey', 'openaiKey', 'googleId', 'googleSecret', 'googleRefresh'];
+const SECRETS = ['claudeKey', 'openaiKey', 'openrouterKey', 'googleId', 'googleSecret', 'googleRefresh'];
 
 /** Plain settings in one file; keys and sign-ins encrypted by Windows in another. */
 class Settings {
@@ -62,7 +67,7 @@ class Settings {
 
   /** For the app itself. */
   all() {
-    return { ...this.values, claudeKey: this.get('claudeKey'), openaiKey: this.get('openaiKey') };
+    return { ...this.values, claudeKey: this.get('claudeKey'), openaiKey: this.get('openaiKey'), openrouterKey: this.get('openrouterKey') };
   }
 
   /** For the settings window: says which keys exist, never what they are. */

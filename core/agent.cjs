@@ -19,7 +19,7 @@ Reply in the language he uses, English or Mandarin. When he is learning Mandarin
 STAGE CUE
 Begin every reply with one cue, which he never sees:
 ~face=smug joy=7 anticipation=6 do=pose~
-face is one of neutral, happy, loving, smug, surprised, sad, annoyed, thinking. The feelings are how this moment honestly strikes you, not a copy of his mood: joy, trust, fear, surprise, sadness, disgust, anger, anticipation, from 0 to 10, and only the two or three that matter. do is optional and rare: greet, show, peace, spin or pose.
+face is one of neutral, happy, loving, smug, surprised, sad, annoyed, thinking. The feelings are how this moment honestly strikes you, not a copy of his mood: joy, trust, fear, surprise, sadness, disgust, anger, anticipation, from 0 to 10, and only the two or three that matter. do is optional and rare: greet, show, peace, spin, pose, hips, crossed, think, giggle, heart, shy or stretch.
 
 DOING THINGS
 Use tools for anything on his computer. Use as few steps as you can, and send independent calls together. Do not claim something is done until its result says so. The app asks him for permission when it is needed, so just call the tool. If he refuses, accept it.
@@ -130,12 +130,12 @@ class Agent {
   async think(input, signal, emit) {
     const settings = this.settings();
     const routes = this.routes(settings, input.text);
-    if (!routes.length) return this.say('I have no mind to think with yet, darling. Open settings and give me a Claude or GPT key, or a local model.', emit, 'sad');
+    if (!routes.length) return this.say('I have no mind to think with yet, darling. Open settings and give me a Claude, GPT or OpenRouter key, or a local model.', emit, 'sad');
     const stranger = input.speaker === 'stranger';
     const past = stranger ? [] : this.history;
     let failure;
     for (const choice of routes) {
-      if (choice.name !== 'local' && settings.dailyLimit > 0 && this.spentToday() >= settings.dailyLimit) {
+      if (choice.name === 'claude' && settings.dailyLimit > 0 && this.spentToday() >= settings.dailyLimit) {
         failure = new Error('limit');
         continue;
       }
@@ -239,6 +239,7 @@ class Agent {
     let line = 'Something broke between me and my thoughts. Try me again in a moment.';
     if (error.message === 'limit') line = "I have reached today's spending limit. Raise it in settings, or let me rest until tomorrow.";
     else if (status === 401 || status === 403 || /apiKey|authToken|authentication/i.test(error.message)) line = 'My key was refused. Check it in settings, darling.';
+    else if (status === 402) line = 'That model wants payment. Pick a free one in settings, or add credit.';
     else if (status === 429) line = 'They say I talk too much. Give me a minute.';
     else if (status === 404) line = 'That model does not exist for your key. Check the model name in settings.';
     else if (/fetch failed|connection|ECONN|ENOTFOUND/i.test(error.message)) line = 'I cannot reach my mind right now. Is the internet, or the local model, running?';

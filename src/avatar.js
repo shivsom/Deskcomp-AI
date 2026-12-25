@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 
+import { adopt } from './glb.js';
+import { POSES, IDLE } from './poses.js';
+
 // Motion clips. Everything except `idle` plays once and falls back to idle.
 const CLIPS = {
   idle: 'avatar/idle_loop.vrma',
@@ -25,6 +28,14 @@ const FACES = {
   thinking: { relaxed: 0.1, sad: 0.08 },
 };
 
+// Where a statue's head and crown are, in metres.
+const HEAD = 1.4;
+const TOP = 1.62;
+
+const toQuaternion = ([x, y, z], flip) => {
+  const rad = THREE.MathUtils.degToRad;
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(x) * flip, rad(y), rad(z) * flip, 'YXZ'));
+};
 const lerp = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
 
 /** Loads a VRM, plays its motions and draws it at a capped frame rate. */
@@ -57,6 +68,8 @@ export class Avatar {
     this.blink = { wait: 2, t: -1 };
     this.fps = 30;
     this.motion = 1;
+    this.idlePoses = true;
+    this.idleWait = 12;
     this.time = 0;
     this.last = 0;
     this.clips = new Map();
@@ -67,9 +80,11 @@ export class Avatar {
 
   async load(url) {
     const gltf = await this.loader.loadAsync(url);
-    const vrm = gltf.userData.vrm;
-    VRMUtils.removeUnnecessaryVertices(gltf.scene);
-    VRMUtils.combineSkeletons(gltf.scene);
+    const vrm = gltf.userData.vrm ?? adopt(gltf.scene);
+    if (gltf.userData.vrm) {
+      VRMUtils.removeUnnecessaryVertices(gltf.scene);
+      VRMUtils.combineSkeletons(gltf.scene);
+    }
     VRMUtils.rotateVRM0(vrm);
     vrm.scene.traverse((node) => {
       node.frustumCulled = false;
@@ -81,9 +96,14 @@ export class Avatar {
     this.vrm = vrm;
     this.clips.clear();
     this.action = null;
-    this.pose = null;
+    this.saved = new Map();
+    this.limbs = new Map();
+    this.struck = null;
     this.scene.add(vrm.scene);
     if (vrm.lookAt) vrm.lookAt.target = this.gaze;
+    vrm.scene.updateMatrixWorld(true);
+    // Measured standing straight, so a bow or a hop does not move the camera.
+    this.headHeight = vrm.humanoid?.getNormalizedBoneNode('head')?.getWorldPosition(new THREE.Vector3()).y ?? HEAD;
     this.joints = [...(vrm.springBoneManager?.joints ?? [])].map((joint) => ({
       joint,
       stiffness: joint.settings.stiffness,
@@ -93,6 +113,10 @@ export class Avatar {
       skirt: /skirt/i.test(joint.bone.name),
     }));
     this.setMotion(this.motion);
+    if (vrm.statue) {
+      this.clipName = 'idle';
+      return this.frame();
+    }
     this.mixer = new THREE.AnimationMixer(vrm.scene);
     this.mixer.addEventListener('finished', () => this.play('idle'));
     await this.play('idle');
@@ -117,6 +141,10 @@ export class Avatar {
   }
 
   async play(name, fade = 0.5) {
+    if (POSES[name] || (this.vrm?.statue && name !== 'idle')) {
+      this.strike(name);
+      return;
+    }
     const url = CLIPS[name];
     if (!url || !this.vrm) return;
     if (!this.clips.has(name)) {
@@ -137,6 +165,84 @@ export class Avatar {
     if (this.action && this.action !== action) action.crossFadeFrom(this.action, fade, false);
     this.action = action;
     this.clipName = name;
+    if (name !== 'idle') this.strike(null);
+  }
+
+  /** Takes one of her own poses, or lets go of it with null. */
+  strike(name) {
+    this.struck = name ? { hold: 2.6, ...POSES[name], name, t: 0 } : null;
+    this.idleWait = 10 + Math.random() * 14;
+    if (name && this.clipName !== 'idle') this.play('idle', 0.3);
+  }
+
+  /** Blends the current pose over the motion clip, joint by joint. */
+  applyPose(dt) {
+    const { vrm, struck } = this;
+    const flip = vrm.meta?.metaVersion === '0' ? -1 : 1;
+    let target = {};
+    if (struck) {
+      struck.t += dt;
+      if (struck.t > struck.hold) this.struck = null;
+      else target = { ...struck.bones, ...struck.live?.(struck.t) };
+    }
+    for (const bone of new Set([...Object.keys(target), ...this.limbs.keys()])) {
+      const node = vrm.humanoid.getNormalizedBoneNode(bone);
+      if (!node) continue;
+      const limb = this.limbs.get(bone) ?? { turn: null, weight: 0 };
+      this.limbs.set(bone, limb);
+      if (target[bone]) {
+        const goal = toQuaternion(target[bone], flip);
+        if (!limb.turn || limb.weight < 0.02) limb.turn = goal;
+        else limb.turn.slerp(goal, 1 - Math.exp(-10 * dt));
+      }
+      limb.weight = lerp(limb.weight, target[bone] ? 1 : 0, target[bone] ? 7 : 4, dt);
+      if (!target[bone] && limb.weight < 0.005) {
+        this.limbs.delete(bone);
+        continue;
+      }
+      this.keep(bone, node);
+      node.quaternion.slerp(limb.turn, limb.weight);
+    }
+    vrm.scene.position.y = lerp(vrm.scene.position.y, 0, 20, dt);
+    if (this.struck?.lift) vrm.scene.position.y = this.struck.lift(this.struck.t);
+  }
+
+  /** Remembers what the clip gave a joint, to put it back before the next frame. */
+  keep(bone, node) {
+    if (!this.saved.has(bone)) this.saved.set(bone, { node, turn: node.quaternion.clone() });
+  }
+
+  /** Every so often she strikes a pose by herself. */
+  fidget(dt) {
+    if (!this.idlePoses || this.struck || this.clipName !== 'idle' || this.mouth > 0.05 || this.face === 'thinking') return;
+    if ((this.idleWait -= dt) > 0) return;
+    const choices = IDLE.filter((name) => name !== this.lastIdle);
+    this.lastIdle = choices[Math.floor(Math.random() * choices.length)];
+    this.idleWait = 10 + Math.random() * 14;
+    this.play(this.lastIdle);
+  }
+
+  /** Which part of her is under a window position. */
+  zone(x, y) {
+    const { clientWidth: width, clientHeight: height } = this.canvas;
+    const spot = (bone, up = 0) => {
+      const node = this.vrm?.humanoid.getRawBoneNode(bone);
+      if (!node) return null;
+      const at = node.getWorldPosition(new THREE.Vector3());
+      at.y += up;
+      at.project(this.camera);
+      return { x: ((at.x + 1) / 2) * width, y: ((1 - at.y) / 2) * height };
+    };
+    if (this.vrm?.statue) {
+      const row = (up) => ((1 - new THREE.Vector3(0, up, 0).project(this.camera).y) / 2) * height;
+      const part = (row(0) - y) / (row(0) - row(TOP));
+      return part > 0.93 ? 'head' : part > 0.84 ? 'face' : part > 0.5 ? 'body' : 'legs';
+    }
+    const metre = Math.abs(spot('head', 1).y - spot('head').y);
+    const near = (point, reach) => point && Math.hypot(point.x - x, point.y - y) < reach * metre;
+    if (near(spot('head', 0.1), 0.2)) return y < spot('head', 0.11).y ? 'head' : 'face';
+    if (near(spot('leftHand'), 0.11) || near(spot('rightHand'), 0.11)) return 'hand';
+    return y > spot('hips', -0.12).y ? 'legs' : 'body';
   }
 
   setFace(name) {
@@ -151,7 +257,7 @@ export class Avatar {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
-    const head = this.vrm?.humanoid.getNormalizedBoneNode('head')?.getWorldPosition(new THREE.Vector3()).y ?? 1.4;
+    const head = this.headHeight ?? HEAD;
     const top = head + 0.3;
     const bottom = shot === 'full' ? -0.06 : head - 0.62;
     const tall = (top - bottom) / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
@@ -163,16 +269,18 @@ export class Avatar {
     const { vrm } = this;
     if (!vrm) return;
     this.time += dt;
+    if (vrm.statue) return this.updateStatue(dt);
     const head = vrm.humanoid.getNormalizedBoneNode('head');
     const neck = vrm.humanoid.getNormalizedBoneNode('neck');
     // The mixer skips bones whose clip value has not changed, so last frame's
-    // head turn has to be undone first or it would pile up.
-    if (this.pose) {
-      head.quaternion.copy(this.pose.head);
-      neck.quaternion.copy(this.pose.neck);
-    }
+    // pose and head turn have to be undone first or they would pile up.
+    for (const { node, turn } of this.saved.values()) node.quaternion.copy(turn);
+    this.saved.clear();
     this.mixer.update(dt);
-    this.pose = { head: head.quaternion.clone(), neck: neck.quaternion.clone() };
+    this.fidget(dt);
+    this.applyPose(dt);
+    this.keep('head', head);
+    this.keep('neck', neck);
 
     const px = THREE.MathUtils.clamp(this.pointer.x, -1, 1);
     const py = THREE.MathUtils.clamp(this.pointer.y, -1, 1);
@@ -214,7 +322,8 @@ export class Avatar {
     } else if ((this.blink.wait -= dt) <= 0) {
       this.blink.t = 0;
     }
-    const closed = this.blink.t >= 0 ? Math.sin(this.blink.t * Math.PI) : 0;
+    this.shut = lerp(this.shut ?? 0, this.struck?.eyes ?? 0, 10, dt);
+    const closed = Math.max(this.shut, this.blink.t >= 0 ? Math.sin(this.blink.t * Math.PI) : 0);
     expressions?.setValue('blink', closed * (1 - (this.weights.happy ?? 0)));
 
     // The physics overshoots on long steps, so slow frames are split up.
@@ -225,6 +334,17 @@ export class Avatar {
     // Keep her centred when a motion walks her sideways.
     const hips = vrm.humanoid.getRawBoneNode('hips');
     if (hips) this.camera.position.x = lerp(this.camera.position.x, hips.getWorldPosition(this.hips).x, 3, dt);
+  }
+
+  updateStatue(dt) {
+    this.gaze.position.x = lerp(this.gaze.position.x, THREE.MathUtils.clamp(this.pointer.x, -1, 1), 5, dt);
+    this.gaze.position.y = lerp(this.gaze.position.y, THREE.MathUtils.clamp(this.pointer.y, -1, 1), 5, dt);
+    this.mouth = lerp(this.mouth, this.mouthLevel(), 24, dt);
+    this.fidget(dt);
+    const { struck, vrm } = this;
+    if (struck && (struck.t += dt) > struck.hold) this.struck = null;
+    vrm.scene.rotation.y = vrm.statue.update({ time: this.time, gaze: this.gaze.position, mouth: this.mouth, move: this.struck?.name, t: struck?.t ?? 0 }, dt);
+    vrm.scene.position.y = this.struck?.lift?.(struck.t) ?? 0;
   }
 
   start() {

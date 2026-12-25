@@ -13,15 +13,20 @@
       <section>
         <h2>Her mind</h2>
         <p class="hint">One of these is enough. If the first cannot answer, the next one takes over.</p>
-        <label>Ask first <select data-setting="provider"><option value="claude">Claude</option><option value="openai">GPT</option><option value="local">Local model</option></select></label>
+        <label>Ask first <select data-setting="provider"><option value="claude">Claude</option><option value="openai">GPT</option><option value="openrouter">OpenRouter</option><option value="local">Local model</option></select></label>
         <label>Claude API key <input type="password" data-secret="claudeKey" /></label>
         <label class="check"><input type="checkbox" data-setting="claudeSignIn" /> Use my <code>ant auth login</code> sign-in when there is no key</label>
         <label>Claude for chatting <select data-setting="claudeChat"><option value="claude-haiku-5-5">Haiku 5.5, cheapest</option><option value="claude-sonnet-5-6">Sonnet 5.6, balanced</option><option value="claude-opus-5-6">Opus 5.6, best</option></select></label>
         <label>Claude for hard work <select data-setting="claudeStrong"><option value="claude-sonnet-5-6">Sonnet 5.6</option><option value="claude-opus-5-6">Opus 5.6</option></select></label>
         <label>OpenAI API key <input type="password" data-secret="openaiKey" /></label>
         <label>GPT model <input data-setting="openaiModel" /></label>
+        <label>OpenRouter API key <input type="password" data-secret="openrouterKey" /></label>
+        <label>OpenRouter model <input data-setting="openrouterModel" list="openrouter" /></label>
+        <datalist id="openrouter"><option value="openrouter/free">Any free model</option></datalist>
+        <p class="hint">Keys start free at openrouter.ai. <code>openrouter/free</code> picks a free model for each message, and any model name from their site works too. Free use is limited to 50 messages a day until you have bought 10 credits, and one task can use several.</p>
         <label>Local model name <input data-setting="localModel" placeholder="for example qwen3:4b, from Ollama" /></label>
         <label>Local server <input data-setting="localUrl" /></label>
+        <p class="hint">Any model you have pulled in Ollama or LM Studio works. Doing things on the computer needs one that supports tools. In Ollama, set the context length to at least 16k, or she forgets her instructions.</p>
         <label>Claude spending limit per day, in dollars (0 is no limit) <input type="number" min="0" step="0.25" data-setting="dailyLimit" /></label>
         <p class="hint">Spent on Claude today: <b id="spent"></b></p>
       </section>
@@ -47,16 +52,28 @@
         <label>Your name <input data-setting="name" /></label>
         <label>Size <input type="range" min="0.6" max="1.6" step="0.1" data-setting="scale" /></label>
         <label>Movement of hair, clothes and body <input type="range" min="0" max="2" step="0.1" data-setting="motion" /></label>
-        <label>Your own .vrm model <input data-setting="avatarFile" placeholder="Full path, or empty for the built-in Cai Lin" /></label>
+        <label>Your own .vrm or .glb model <input data-setting="avatarFile" placeholder="Full path, or empty for the built-in Cai Lin" /></label>
+        <p class="hint">A .glb needs a human skeleton to pose. Without one she can only sway, lean and turn her head.</p>
+        <label class="check"><input type="checkbox" data-setting="idlePoses" /> Pose by herself when nothing is happening</label>
       </section>
 
       <section>
-        <h2>Games and startup</h2>
+        <h2>Games</h2>
         <label>FPS overlay shortcut <input data-setting="fpsKeys" list="fps" /></label>
         <datalist id="fps"><option value="alt+r">NVIDIA</option><option value="ctrl+shift+o">AMD</option></datalist>
         <p class="hint">NVIDIA uses alt+r and AMD uses ctrl+shift+o. For Steam or RivaTuner, type the shortcut you set there.</p>
         <label class="check"><input type="checkbox" data-setting="autoGaming" /> Switch to gaming mode when a full-screen game starts</label>
-        <label class="check"><input type="checkbox" data-setting="startWithWindows" /> Start with Windows</label>
+      </section>
+
+      <section>
+        <h2>Coming and going</h2>
+        <p class="hint">While she is hidden she uses very little power and only listens for "Cai Lin". Ctrl+Alt+C and her icon near the clock also bring her back.</p>
+        <label class="check"><input type="checkbox" data-setting="edgeHide" /> Hide when I drag her off the edge of the screen</label>
+        <label>Hide on battery after this many quiet minutes (0 is never) <input type="number" min="0" step="1" data-setting="batteryHide" /></label>
+        <label class="check"><input type="checkbox" data-setting="startWithWindows" /> Start when I sign in to Windows</label>
+        <label class="check"><input type="checkbox" data-setting="wakeWithWindows" /> Come back when the laptop wakes up or I unlock it</label>
+        <div class="row"><button id="quit">Close Cai Lin completely</button></div>
+        <p class="hint">Closed completely, she cannot hear you. Start her again from the Start menu.</p>
       </section>
 
       <section>

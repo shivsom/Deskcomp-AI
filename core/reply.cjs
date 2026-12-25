@@ -4,7 +4,7 @@
 const { EMOTIONS } = require('./emotion.cjs');
 
 const FACES = ['neutral', 'happy', 'loving', 'smug', 'surprised', 'sad', 'annoyed', 'thinking'];
-const MOVES = ['greet', 'show', 'peace', 'spin', 'pose'];
+const MOVES = ['greet', 'show', 'peace', 'spin', 'pose', 'hips', 'crossed', 'think', 'giggle', 'heart', 'shy', 'stretch'];
 const CUE = /~\s*((?:[a-z]+=[\w.]+[\s,;]*)+)~\s*/g;
 const MAX_CUE = 160;
 

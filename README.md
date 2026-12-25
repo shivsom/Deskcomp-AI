@@ -5,12 +5,13 @@ her name, talks in English and Mandarin, and does things on the computer.
 
 ## Set up
 
-1. Run `Cai-Lin-Setup-0.1.0.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
+1. Run `Cai-Lin-Setup-0.2.0.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
    signed, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
 2. Right-click her to open settings, and give her a mind. One is enough:
    - **Claude:** run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and tick the sign-in box, or paste an API key.
    - **GPT:** paste an OpenAI API key.
-   - **Local, free:** install [Ollama](https://ollama.com), pull a model that supports tools, and type its name.
+   - **OpenRouter:** paste a key from openrouter.ai. `openrouter/free` picks a free model for each message.
+   - **Local, free:** install [Ollama](https://ollama.com), pull a model that supports tools, and type its name. Set Ollama's context length to at least 16k.
 3. Press **Install voice**. It downloads about 700 MB once. Hearing and speaking then run on the laptop.
 4. Press **Teach her my voice**, so that other people cannot give her orders by voice.
 
@@ -25,6 +26,10 @@ Claude for the day at the limit in settings, $1 by default.
 | Type | Double-click her, or Ctrl+Alt+C |
 | Move her | Drag her |
 | Free up the laptop for a game | Ctrl+Alt+G. Full-screen games switch it on by themselves; borderless ones may not |
+| Play with her | Click her head, face, hands, body or legs |
+| Hide her | Drag her off the edge of the screen. She also hides after 10 quiet minutes on battery |
+| Bring her back | Say "Cai Lin", press Ctrl+Alt+C, or click her icon near the clock |
+| Close her completely | The button in settings, or the menu of her icon near the clock |
 | Open settings | Right-click her, or use the tray icon |
 
 Things to try: "make a folder named projects on the desktop", "turn on the FPS stats",
@@ -59,7 +64,8 @@ While the Google project is in testing, Google ends the sign-in after seven days
 ## Change her
 
 - Personality: copy `persona/cai-lin.md` to `%APPDATA%\Cai Lin\data\persona.md` and edit it.
-- Looks: point settings at any `.vrm` file, such as one made in VRoid Studio.
+- Looks: point settings at any `.vrm` file, such as one made in VRoid Studio, or a `.glb`. A `.glb` with a human skeleton gets every pose. One without can only sway, lean and turn its head, and needs rigging first to do more.
+- Poses: `src/poses.js`. Reactions to touch: `core/touch.cjs`.
 
 ## Develop
 

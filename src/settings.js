@@ -66,6 +66,8 @@ for (const field of document.querySelectorAll('[data-secret]')) {
   field.onchange = () => field.value && run('save', { [field.dataset.secret]: field.value });
 }
 
+$('quit').onclick = () => call('quit').catch(fail);
+
 $('install').onclick = () => {
   $('install').disabled = true;
   $('progress').hidden = false;
