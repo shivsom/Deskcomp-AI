@@ -42,6 +42,9 @@ async function applyLook(next) {
     } catch (error) {
       console.error(error);
       await avatar.load('avatar/cai-lin.vrm');
+      $('words').textContent = 'I could not open that model, so I came as myself. Check its path in settings.';
+      bubble(true);
+      fadeLater();
     }
   }
   avatar.setMotion(next.motion);

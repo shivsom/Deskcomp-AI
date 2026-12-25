@@ -18,6 +18,7 @@ const { missingModels } = require('./models.cjs');
 const windows = require('./windows.cjs');
 
 const DIST = path.join(__dirname, '../dist');
+const CUSTOM = '/custom-avatar';
 const SIZE = { width: 400, height: 640 };
 const FOLLOW_UP_MS = 6000;
 const APPROVAL_MS = 60_000;
@@ -56,7 +57,8 @@ const modelDir = () => path.join(app.getPath('userData'), 'models');
 function serveFiles() {
   protocol.handle('app', (request) => {
     const url = new URL(request.url);
-    if (url.host === 'custom' && settings.values.avatarFile) return net.fetch(pathToFileURL(settings.values.avatarFile).href);
+    // Same address as the page, because the browser blocks model files from any other.
+    if (url.pathname === CUSTOM && settings.values.avatarFile) return net.fetch(pathToFileURL(settings.values.avatarFile).href);
     const file = path.join(DIST, decodeURIComponent(url.pathname));
     if (!file.startsWith(DIST + path.sep)) return new Response(null, { status: 404 });
     return net.fetch(pathToFileURL(file).href);
@@ -74,6 +76,9 @@ function lockDown(window) {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 }
 
+/** Always worked out afresh: a size read back from a scaled screen is rounded up a little each time. */
+const windowSize = () => ({ width: Math.round(SIZE.width * settings.values.scale), height: Math.round(SIZE.height * settings.values.scale) });
+
 function homeSpot(width, height) {
   const spot = store.read('window.json', null);
   const screens = screen.getAllDisplays().map(({ bounds }) => bounds);
@@ -83,9 +88,7 @@ function homeSpot(width, height) {
 }
 
 function createOverlay() {
-  const { scale } = settings.values;
-  const width = Math.round(SIZE.width * scale);
-  const height = Math.round(SIZE.height * scale);
+  const { width, height } = windowSize();
   overlay = new BrowserWindow({
     width, height,
     ...homeSpot(width, height),
@@ -158,7 +161,7 @@ function comeBack() {
 
 /** Back to where she last stood, or the corner if that place is gone. */
 function placeOnScreen() {
-  const { width, height } = overlay.getBounds();
+  const { width, height } = windowSize();
   overlay.setBounds({ width, height, ...homeSpot(width, height) });
 }
 
@@ -219,7 +222,7 @@ function applySettings(changes) {
   if ('startWithWindows' in changes) app.setLoginItemSettings({ openAtLogin: values.startWithWindows, ...(app.isPackaged ? {} : { path: process.execPath, args: [`"${app.getAppPath()}"`] }) });
   if ('scale' in changes && overlay) {
     const { x, y, width, height } = overlay.getBounds();
-    const next = { width: Math.round(SIZE.width * values.scale), height: Math.round(SIZE.height * values.scale) };
+    const next = windowSize();
     overlay.setBounds({ ...next, x: x + width - next.width, y: y + height - next.height });
   }
   refreshTray();
@@ -227,7 +230,7 @@ function applySettings(changes) {
 
 const look = () => {
   const { mic, motion, avatarFile, idlePoses } = settings.values;
-  return { mic, motion, idlePoses, avatar: avatarFile ? `app://custom/avatar.vrm?${encodeURIComponent(avatarFile)}` : 'avatar/cai-lin.vrm' };
+  return { mic, motion, idlePoses, avatar: avatarFile ? `app://ui${CUSTOM}?${encodeURIComponent(avatarFile)}` : 'avatar/cai-lin.vrm' };
 };
 
 // ---------------------------------------------------------------- voice
@@ -458,7 +461,7 @@ function connectPages() {
     const bounds = overlay.getBounds();
     drag = setInterval(() => {
       const now = screen.getCursorScreenPoint();
-      overlay.setBounds({ ...bounds, x: bounds.x + now.x - start.x, y: bounds.y + now.y - start.y });
+      overlay.setBounds({ ...windowSize(), x: bounds.x + now.x - start.x, y: bounds.y + now.y - start.y });
     }, 16);
   });
 
