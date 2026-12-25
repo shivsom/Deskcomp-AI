@@ -242,6 +242,14 @@ function createTools({ host, places, google, reminders, memory, settings }) {
       },
     },
     {
+      name: 'sit',
+      description: 'Sit down on the top edge of the window in front, or on the taskbar, or stand up again.',
+      input: { on: { type: 'string', enum: ['window', 'taskbar', 'stand'] } },
+      replay: true,
+      plan: async ({ on }) => ({ tier: 'read', summary: on === 'stand' ? 'Stand up' : `Sit on the ${on}` }),
+      run: async ({ on }) => ({ text: host.sit(on) }),
+    },
+    {
       name: 'gaming_mode',
       description: 'Turn gaming mode on or off. On hides you and frees the graphics card; you can still hear and speak.',
       input: { on: { type: 'boolean' } },

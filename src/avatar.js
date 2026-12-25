@@ -4,7 +4,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 
 import { adopt } from './glb.js';
-import { POSES, IDLE } from './poses.js';
+import { DANCES, IDLE, POSES, SEATS } from './poses.js';
 
 // Motion clips. Everything except `idle` plays once and falls back to idle.
 const CLIPS = {
@@ -36,6 +36,8 @@ const toQuaternion = ([x, y, z], flip) => {
   const rad = THREE.MathUtils.degToRad;
   return new THREE.Quaternion().setFromEuler(new THREE.Euler(rad(x) * flip, rad(y), rad(z) * flip, 'YXZ'));
 };
+// The motion clips stand up, so while she sits these take their place.
+const SEATED = { greet: 'wave', peace: 'wave', spin: 'giggle', show: 'heart', pose: 'hips', hop: 'startle' };
 const lerp = (from, to, rate, dt) => from + (to - from) * (1 - Math.exp(-rate * dt));
 
 /** Loads a VRM, plays its motions and draws it at a capped frame rate. */
@@ -70,6 +72,7 @@ export class Avatar {
     this.motion = 1;
     this.idlePoses = true;
     this.idleWait = 12;
+    this.beats = 0;
     this.time = 0;
     this.last = 0;
     this.clips = new Map();
@@ -104,6 +107,7 @@ export class Avatar {
     vrm.scene.updateMatrixWorld(true);
     // Measured standing straight, so a bow or a hop does not move the camera.
     this.headHeight = vrm.humanoid?.getNormalizedBoneNode('head')?.getWorldPosition(new THREE.Vector3()).y ?? HEAD;
+    this.hipHeight = vrm.humanoid?.getNormalizedBoneNode('hips')?.getWorldPosition(new THREE.Vector3()).y ?? HEAD * 0.62;
     this.joints = [...(vrm.springBoneManager?.joints ?? [])].map((joint) => ({
       joint,
       stiffness: joint.settings.stiffness,
@@ -141,6 +145,7 @@ export class Avatar {
   }
 
   async play(name, fade = 0.5) {
+    if (this.seat) name = SEATED[name] ?? name;
     if (POSES[name] || (this.vrm?.statue && name !== 'idle')) {
       this.strike(name);
       return;
@@ -179,11 +184,18 @@ export class Avatar {
   applyPose(dt) {
     const { vrm, struck } = this;
     const flip = vrm.meta?.metaVersion === '0' ? -1 : 1;
-    let target = {};
+    this.beats += (dt * (this.dancing?.bpm ?? 0)) / 60;
+    const dance = !struck && this.clipName === 'idle' && DANCES[this.dancing?.style];
+    let target = dance ? { ...dance.bones, ...dance.live(this.beats) } : {};
     if (struck) {
       struck.t += dt;
       if (struck.t > struck.hold) this.struck = null;
       else target = { ...struck.bones, ...struck.live?.(struck.t) };
+    }
+    if (this.seat) {
+      const { bones, live } = SEATS[this.seat];
+      const above = Object.entries(target).filter(([bone]) => !/Leg|Foot|hips/.test(bone));
+      target = { ...bones, ...Object.fromEntries(above), ...live?.(this.time) };
     }
     for (const bone of new Set([...Object.keys(target), ...this.limbs.keys()])) {
       const node = vrm.humanoid.getNormalizedBoneNode(bone);
@@ -193,7 +205,7 @@ export class Avatar {
       if (target[bone]) {
         const goal = toQuaternion(target[bone], flip);
         if (!limb.turn || limb.weight < 0.02) limb.turn = goal;
-        else limb.turn.slerp(goal, 1 - Math.exp(-10 * dt));
+        else limb.turn.slerp(goal, 1 - Math.exp((dance ? -20 : -10) * dt));
       }
       limb.weight = lerp(limb.weight, target[bone] ? 1 : 0, target[bone] ? 7 : 4, dt);
       if (!target[bone] && limb.weight < 0.005) {
@@ -204,7 +216,29 @@ export class Avatar {
       node.quaternion.slerp(limb.turn, limb.weight);
     }
     vrm.scene.position.y = lerp(vrm.scene.position.y, 0, 20, dt);
-    if (this.struck?.lift) vrm.scene.position.y = this.struck.lift(this.struck.t);
+    if (!this.seat && this.struck?.lift) vrm.scene.position.y = this.struck.lift(this.struck.t);
+    else if (!this.seat && dance?.lift) vrm.scene.position.y = dance.lift(this.beats);
+  }
+
+  /** Moves to the music, or stops with an empty style. */
+  dance(style, bpm) {
+    this.dancing = style ? { style, bpm } : null;
+  }
+
+  /** Sits down, or stands up with null. */
+  sit(seat) {
+    this.seat = this.vrm?.statue ? null : (seat ?? null);
+    this.strike(null);
+    if (this.seat && this.clipName !== 'idle') this.play('idle', 0.3);
+    this.frame();
+  }
+
+  /** How far down the window her seat is, and how much of the window lies between her head and the seat. */
+  seatLine(seat) {
+    const view = this.view(seat);
+    const tall = view.top - view.bottom;
+    const edge = this.hipHeight - SEATS[seat].edge;
+    return { line: (view.top - edge) / tall, top: (view.crown - edge) / tall };
   }
 
   /** Remembers what the clip gave a joint, to put it back before the next frame. */
@@ -214,7 +248,7 @@ export class Avatar {
 
   /** Every so often she strikes a pose by herself. */
   fidget(dt) {
-    if (!this.idlePoses || this.struck || this.clipName !== 'idle' || this.mouth > 0.05 || this.face === 'thinking') return;
+    if (!this.idlePoses || this.struck || this.dancing || this.clipName !== 'idle' || this.mouth > 0.05 || this.face === 'thinking') return;
     if ((this.idleWait -= dt) > 0) return;
     const choices = IDLE.filter((name) => name !== this.lastIdle);
     this.lastIdle = choices[Math.floor(Math.random() * choices.length)];
@@ -257,12 +291,18 @@ export class Avatar {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
-    const head = this.headHeight ?? HEAD;
-    const top = head + 0.3;
-    const bottom = shot === 'full' ? -0.06 : head - 0.62;
+    const { top, bottom } = this.view(this.seat, shot);
     const tall = (top - bottom) / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     this.camera.position.set(this.camera.position.x, (top + bottom) / 2, tall);
     this.camera.updateProjectionMatrix();
+  }
+
+  /** The heights the window shows. Seated, the space her legs leave moves above her head. */
+  view(seat, shot = 'full') {
+    const crown = (this.headHeight ?? HEAD) + 0.3;
+    if (shot !== 'full') return { crown, top: crown, bottom: crown - 0.92 };
+    const bottom = seat ? this.hipHeight - SEATS[seat].below : -0.06;
+    return { crown, top: bottom + crown + 0.06, bottom };
   }
 
   update(dt) {

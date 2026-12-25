@@ -1,4 +1,5 @@
 import { Avatar } from './avatar.js';
+import { Music } from './music.js';
 import { Sound, takePhoto } from './sound.js';
 
 const { call, onStage } = window.deskcom;
@@ -8,6 +9,13 @@ const canvas = $('stage');
 const avatar = new Avatar(canvas);
 const sound = new Sound({ onQuiet: () => call('quiet') });
 avatar.mouthLevel = () => sound.loudness();
+
+const music = new Music((style, bpm) => {
+  avatar.dance(style, bpm);
+  call('music', style);
+});
+// The app calls this, because only it can grant the computer's sound.
+window.hearMusic = (on) => (on ? music.start() : music.stop());
 
 let fading;
 let fresh = true;
@@ -46,6 +54,7 @@ async function applyLook(next) {
       bubble(true);
       fadeLater();
     }
+    if (!avatar.vrm.statue) call('seats', { sit: avatar.seatLine('sit'), kneel: avatar.seatLine('kneel') });
   }
   avatar.setMotion(next.motion);
   avatar.idlePoses = next.idlePoses;
@@ -143,6 +152,10 @@ const stage = {
       avatar.strike(null);
     }
     rest();
+  },
+  sit({ seat }) {
+    avatar.sit(seat);
+    document.body.classList.toggle('seated', Boolean(seat));
   },
   chime() {
     sound.chime();
@@ -252,6 +265,6 @@ window.addEventListener('resize', () => avatar.frame());
 
 call('ready').then(async (first) => {
   await applyLook(first);
-  avatar.start();
+  rest();
   avatar.play('greet');
 });

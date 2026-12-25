@@ -241,6 +241,8 @@ class Agent {
     else if (status === 401 || status === 403 || /apiKey|authToken|authentication/i.test(error.message)) line = 'My key was refused. Check it in settings, darling.';
     else if (status === 402) line = 'That model wants payment. Pick a free one in settings, or add credit.';
     else if (status === 429) line = 'They say I talk too much. Give me a minute.';
+    else if (error.provider === 'local' && error.models) line = `Your local AI does not have that model. It has ${error.models.slice(0, 3).join(', ')}. Pick one in settings.`;
+    else if (error.provider === 'local') line = 'Your local AI is not running. Start Ollama or LM Studio, then call me again.';
     else if (status === 404) line = 'That model does not exist for your key. Check the model name in settings.';
     else if (/fetch failed|connection|ECONN|ENOTFOUND/i.test(error.message)) line = 'I cannot reach my mind right now. Is the internet, or the local model, running?';
     this.store.log({ tool: 'model', summary: 'Error', outcome: String(error.message).slice(0, 300) });

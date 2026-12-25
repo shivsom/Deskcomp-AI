@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { world } = require('./helpers.cjs');
 const { ReplyStream, speakable } = require('../core/reply.cjs');
-const { Skills, tidy, afterName } = require('../core/skills.cjs');
+const { Skills, tidy } = require('../core/skills.cjs');
+const { afterName, nameKey } = require('../core/name.cjs');
 const { Emotion } = require('../core/emotion.cjs');
 const { compare, DECK } = require('../core/mandarin.cjs');
 const { toOpenAI, isHard, OpenAICompatible } = require('../core/llm.cjs');
@@ -205,7 +206,7 @@ test('speech that woke her is cut to the request, and false alarms are dropped',
   assert.equal(afterName('and then we left. Kai Lin, mute'), 'mute');
   assert.equal(afterName('Kaylin.'), '');
   assert.equal(afterName('彩琳打开音乐。'), '打开音乐。');
-  assert.equal(afterName('Taiin turn on the FPS stats.'), 'Taiin turn on the FPS stats.');
+  assert.equal(afterName('Gai L turn on the FPS stats.'), 'turn on the FPS stats.');
   assert.equal(afterName('In and line up the lines'), null);
 });
 
@@ -264,4 +265,62 @@ test('dropping her at the outer edge hides her, but not between two screens', ()
   assert.equal(offScreen({ x: 700, y: 900, ...size }, { x: 900, y: 1000 }, [one]), true);
   assert.equal(offScreen({ x: 700, y: 560, ...size }, { x: 900, y: 1079 }, [one]), true);
   assert.equal(offScreen({ x: 1719, y: 300, ...size }, { x: 1919, y: 600 }, [one, two]), false);
+});
+
+test('her name is found in many accents, and everyday speech is left alone', () => {
+  for (const heard of ['Kaylin.', 'Kiglyn', 'Kai Lane open Chrome.', 'saiin.', 'Gayin.', 'Gaien open it', 'Gai L.', 'Hey Kiglin, what time is it?', 'Hey Ga L, what time is it?', 'Gaiin.', 'ka林。', 'kalin。', 'Kai Lis.']) assert.notEqual(afterName(heard), null, heard);
+  for (const heard of ['Calling you back.', 'Kill it.', 'Tell him I said hi.', 'Call in the morning.', 'Kind of like that.', 'I was coding all night.', 'Sign in again.', 'Tall trees.', 'Welcome back.', 'Selling keyboards.', 'Can Lindsay climb in?', 'So let me see.', 'Go live now.', 'Say less.']) assert.equal(afterName(heard), null, heard);
+  assert.equal(afterName('Hey Kiglin, what time is it?'), 'what time is it?');
+  assert.equal(afterName('Thaand, open it'), null);
+  assert.equal(afterName('Thaand, open it', [nameKey('Hey Thaand.')]), 'open it');
+});
+
+test('she sits only where there is a free edge and room above it', () => {
+  const { onWindow, droppedOn } = require('../core/perch.cjs');
+  const screens = [{ x: 0, y: 0, width: 1920, height: 1080 }];
+  const base = { size: { width: 400, height: 640 }, seat: { line: 0.69, top: 0.55 }, screens };
+  const low = { id: 1, rect: { x: 300, y: 500, width: 900, height: 500 } };
+  const spot = onWindow({ ...base, windows: [low] });
+  assert.equal(spot.id, 1);
+  assert.equal(spot.scale, 1);
+  assert.equal(spot.x + 200, 930);
+  assert.equal(Math.round(spot.y + 640 * 0.69), 500);
+  const high = onWindow({ ...base, windows: [{ ...low, rect: { ...low.rect, y: 200 } }] });
+  assert.ok(high.scale < 0.6 && high.scale >= 0.5);
+  assert.equal(onWindow({ ...base, windows: [{ ...low, rect: { ...low.rect, y: 40 } }] }), null);
+  assert.equal(onWindow({ ...base, windows: [{ ...low, maximized: true }] }), null);
+  const cover = { id: 2, rect: { x: 0, y: 0, width: 1920, height: 1080 }, maximized: true };
+  assert.equal(onWindow({ ...base, windows: [cover, low] }), null);
+  assert.equal(droppedOn([low], { x: 600, y: 520 }).id, 1);
+  assert.equal(droppedOn([low], { x: 600, y: 700 }), null);
+});
+
+test('a local AI on another port is found, and a loose model name is matched', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (!url.startsWith('http://127.0.0.1:11434')) throw new TypeError('fetch failed');
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'qwen3.6:35b' }, { id: 'llama3' }] });
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Hello' } }] })}\n\n`);
+  });
+  const model = new OpenAICompatible({ name: 'local', baseUrl: 'http://localhost:11479' });
+  const { content } = await model.send({ system: '', messages: [], tools: [], model: 'Qwen3.6-35B' });
+  assert.equal(content[0].text, 'Hello');
+  await assert.rejects(new OpenAICompatible({ name: 'local', baseUrl: 'http://localhost:11479' }).send({ system: '', messages: [], tools: [], model: 'mistral' }), (error) => error.provider === 'local' && error.models.length === 2);
+});
+
+test('music is told apart by its beat, and speech is not music', async () => {
+  const { feel, HZ } = await import('../src/music.js');
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const song = (bpm, flat) => Array.from({ length: HZ * 8 }, (_, i) => {
+    const phase = ((i / HZ) * bpm) / 60 % 1;
+    return { loud: 0.5 + 0.5 * Math.exp(-phase * 6) + random() * 0.1, rise: (phase < bpm / 60 / HZ ? 1 : 0.05) + random() * 0.1, flat };
+  });
+  assert.equal(feel(song(95, 0.1)).style, 'groove');
+  assert.ok(Math.abs(feel(song(95, 0.1)).bpm - 95) < 4);
+  assert.equal(feel(song(132, 0.1)).style, 'lively');
+  assert.equal(feel(song(140, 0.5)).style, 'heavy');
+  assert.equal(feel(song(72, 0.1)).style, 'soft');
+  const talk = Array.from({ length: HZ * 8 }, (_, i) => ({ loud: Math.sin(i / 23) + Math.sin(i / 7.3) > 0.2 ? random() : 0, rise: random() * random(), flat: 0.2 }));
+  assert.equal(feel(talk).style, '');
+  assert.equal(feel(Array(320).fill({ loud: 0, rise: 0, flat: 1 })).style, '');
 });

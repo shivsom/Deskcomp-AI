@@ -1,6 +1,7 @@
 // One interface over Claude, GPT, OpenRouter and a local model. Messages use Claude's
 // block format inside the app and are translated for the others.
 
+const { findLocal, pickModel, tidyUrl } = require('./local.cjs');
 const Anthropic = require('@anthropic-ai/sdk');
 
 // US dollars per million tokens: input, output, cache read.
@@ -63,12 +64,25 @@ const NO_TOOLS = '\n\nYou have no tools right now, so you can only talk. If he a
 class OpenAICompatible {
   constructor({ name, baseUrl, apiKey }) {
     this.name = name;
-    // People often leave off the /v1 that Ollama and LM Studio need.
-    this.baseUrl = baseUrl.replace(/\/+$/, '').replace(/^(https?:\/\/[^/]+)$/, '$1/v1');
+    this.baseUrl = tidyUrl(baseUrl);
     this.apiKey = apiKey;
   }
 
+  /** Sends, and if the local server is not where settings say, looks for it once. */
   async send(request) {
+    try {
+      return await this.ask(request);
+    } catch (error) {
+      const lost = this.name === 'local' && !request.signal?.aborted && (error.status === 404 || error.message === 'fetch failed');
+      const [found] = lost ? await findLocal(this.baseUrl) : [];
+      const model = found && pickModel(found.models, request.model);
+      if (!model || (model === request.model && found.url === this.baseUrl)) throw Object.assign(error, { provider: this.name, models: found?.models });
+      this.baseUrl = found.url;
+      return this.ask({ ...request, model });
+    }
+  }
+
+  async ask(request) {
     const { system, messages, tools, model, onText, signal } = request;
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
@@ -84,7 +98,7 @@ class OpenAICompatible {
     if (!response.ok) {
       const problem = (await response.text()).slice(0, 300);
       // Many small and fine-tuned models can chat but not use tools.
-      if (tools.length && [400, 404].includes(response.status) && /tool/i.test(problem)) return this.send({ ...request, system: system + NO_TOOLS, tools: [] });
+      if (tools.length && [400, 404].includes(response.status) && /tool/i.test(problem)) return this.ask({ ...request, system: system + NO_TOOLS, tools: [] });
       const error = new Error(`${this.name} answered ${response.status}: ${problem}`);
       error.status = response.status;
       throw error;

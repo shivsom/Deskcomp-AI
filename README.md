@@ -5,7 +5,7 @@ her name, talks in English and Mandarin, and does things on the computer.
 
 ## Set up
 
-1. Run `Cai-Lin-Setup-0.2.1.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
+1. Run `Cai-Lin-Setup-0.3.0.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
    signed, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
 2. Right-click her to open settings, and give her a mind. One is enough:
    - **Claude:** run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and tick the sign-in box, or paste an API key.
@@ -25,11 +25,15 @@ Claude for the day at the limit in settings, $1 by default.
 | Talk | Say "Cai Lin" and the request, in one breath or two |
 | Type | Double-click her, or Ctrl+Alt+C |
 | Move her | Drag her |
+| Have her sit | Say "sit down", or drop her on the top edge of a window. She rides along when it moves, and kneels on the taskbar when it is minimised. "Stand up" ends it |
+| Have her dance | Play music on the laptop. She picks one of four dances from the beat and energy |
+| See her only when called | Settings, *Only appear when I call her*, with the seconds until she leaves |
 | Free up the laptop for a game | Ctrl+Alt+G. Full-screen games switch it on by themselves; borderless ones may not |
 | Play with her | Click her head, face, hands, body or legs |
 | Hide her | Drag her off the edge of the screen. She also hides after 10 quiet minutes on battery |
 | Bring her back | Say "Cai Lin", press Ctrl+Alt+C, or click her icon near the clock |
 | Close her completely | The button in settings, or the menu of her icon near the clock |
+| Remove her | *Uninstall* in settings, *Uninstall Cai Lin* in the Start menu, or Windows Settings, Apps. It asks before deleting what she saved |
 | Open settings | Right-click her, or use the tray icon |
 
 Things to try: "make a folder named projects on the desktop", "turn on the FPS stats",
@@ -37,6 +41,12 @@ Things to try: "make a folder named projects on the desktop", "turn on the FPS s
 
 **FPS stats** come from the graphics driver's own overlay. She presses its shortcut: Alt+R
 for NVIDIA. Change it in settings for AMD, Steam or RivaTuner, and turn that overlay on once by hand first.
+
+**If she misses her name**, press *Teach her how I say her name* in settings, and check the
+microphone level in Windows sound settings.
+
+**What is running** in settings names each process, its memory and its PID. Task Manager
+shows one name for all of them.
 
 **Shortcuts:** when she finishes a task that needed the AI, she keeps the steps. The same
 request, with a different name or number, then runs without the AI. Settings lists them.

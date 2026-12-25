@@ -13,6 +13,8 @@ const { Google } = require('../core/google.cjs');
 const { Agent } = require('../core/agent.cjs');
 const { Touch } = require('../core/touch.cjs');
 const { offScreen } = require('../core/edge.cjs');
+const { onWindow, droppedOn } = require('../core/perch.cjs');
+const { findLocal } = require('../core/local.cjs');
 const { Settings } = require('./settings.cjs');
 const { missingModels } = require('./models.cjs');
 const windows = require('./windows.cjs');
@@ -42,6 +44,12 @@ let gaming = { on: false, auto: false };
 // Off the screen until he calls her. Only the microphone keeps working.
 let away = false;
 let lastContact = Date.now();
+let earsOpen = false;
+let dragging = false;
+let musicStyle = '';
+// Where she sits: {id} for a window, {} for the taskbar, null while standing.
+let perched = null;
+let seats = null;
 const touch = new Touch();
 let approval = null;
 let photo = null;
@@ -64,8 +72,13 @@ function serveFiles() {
     return net.fetch(pathToFileURL(file).href);
   });
   // The microphone and camera are for our own pages only; nothing else is allowed.
-  const allowed = (permission, origin) => permission === 'media' && String(origin).startsWith('app://ui');
+  const allowed = (permission, origin) => ['media', 'display-capture'].includes(permission) && String(origin).startsWith('app://ui');
   session.defaultSession.setPermissionRequestHandler((contents, permission, done) => done(allowed(permission, contents.getURL())));
+  // To dance she needs the computer's own sound. The picture she is handed is only herself.
+  session.defaultSession.setDisplayMediaRequestHandler((request, answer) => {
+    if (process.platform === 'win32' && request.frame === overlay?.webContents.mainFrame) answer({ video: request.frame, audio: 'loopback' });
+    else answer({});
+  });
   session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => allowed(permission, origin));
 }
 
@@ -99,7 +112,7 @@ function createOverlay() {
   overlay.setIgnoreMouseEvents(true, { forward: true });
   lockDown(overlay);
   overlay.loadURL('app://ui/index.html');
-  overlay.once('ready-to-show', () => overlay.showInactive());
+  overlay.once('ready-to-show', () => !away && overlay.showInactive());
 }
 
 function openSettings() {
@@ -145,7 +158,9 @@ function goAway() {
   away = true;
   stopExchange();
   toVoice({ type: 'rest' });
+  leaveSeat();
   toOverlay({ type: 'away', on: true });
+  hearMusic();
   overlay.hide();
   if ((!voice || !settings.values.mic) && process.platform === 'win32') tray?.displayBalloon({ iconType: 'info', title: 'Cai Lin is hidden', content: 'She cannot hear you right now. Press Ctrl+Alt+C or click her icon to bring her back.' });
 }
@@ -156,6 +171,7 @@ function comeBack() {
   away = false;
   placeOnScreen();
   toOverlay({ type: 'away', on: false });
+  hearMusic();
   if (!gaming.on) overlay.showInactive();
 }
 
@@ -165,22 +181,111 @@ function placeOnScreen() {
   overlay.setBounds({ width, height, ...homeSpot(width, height) });
 }
 
-function watchPower() {
+const busy = () => !exchange.done || !exchange.quiet || Boolean(approval) || earsOpen || dragging;
+
+/** Once a second: leave when the work is done, hide on battery, or sit down when it is quiet. */
+function watchQuiet() {
   setInterval(() => {
-    const { batteryHide } = settings.values;
-    if (!batteryHide || away || gaming.on || !exchange.done || approval || !powerMonitor.isOnBatteryPower()) return;
-    if (Date.now() - lastContact > batteryHide * 60_000) goAway();
-  }, 20_000);
+    if (away || gaming.on) return;
+    if (busy()) {
+      lastContact = Date.now();
+      return;
+    }
+    const { onCall, leaveAfter, batteryHide, perch } = settings.values;
+    const quiet = (Date.now() - lastContact) / 1000;
+    if (onCall && quiet >= leaveAfter) goAway();
+    else if (batteryHide && quiet > batteryHide * 60 && powerMonitor.isOnBatteryPower()) goAway();
+    else if (perch && !perched && !musicStyle && quiet > SIT_AFTER) sitDown();
+  }, 1000);
+}
+
+function watchPower() {
   let greeted = 0;
   const welcome = () => {
     // Waking and unlocking come one after the other.
-    if (!settings.values.wakeWithWindows || gaming.on || Date.now() - greeted < 60_000) return;
+    if (!settings.values.wakeWithWindows || settings.values.onCall || gaming.on || Date.now() - greeted < 60_000) return;
     greeted = Date.now();
     comeBack();
     toOverlay({ type: 'cue', face: 'happy', move: 'wave' });
   };
   powerMonitor.on('resume', welcome);
   powerMonitor.on('unlock-screen', welcome);
+}
+
+// ---------------------------------------------------------------- sitting
+
+const SIT_AFTER = 45;
+const fullScreens = () => screen.getAllDisplays().map(({ bounds }) => bounds);
+
+function otherWindows() {
+  if (process.platform !== 'win32') return [];
+  return windows.listWindows().map((state) => ({ ...state, rect: screen.screenToDipRect(null, state.rect) }));
+}
+
+/** @param {{x?: number, id?: number}} at a place on a window's edge. Without one she picks the window in front. */
+function sitDown(at = {}, taskbarOnly = false) {
+  if (!seats || !overlay) return false;
+  const size = windowSize();
+  const spot = taskbarOnly ? null : onWindow({ windows: otherWindows(), size, seat: seats.sit, screens: fullScreens(), at });
+  if (spot) {
+    perched = { id: spot.id, seatX: spot.seatX, scale: spot.scale };
+    overlay.setBounds({ x: spot.x, y: spot.y, width: Math.round(size.width * spot.scale), height: Math.round(size.height * spot.scale) });
+    toOverlay({ type: 'sit', seat: 'sit' });
+    followWindow();
+    return true;
+  }
+  if (at.id !== undefined) return false;
+  const now = overlay.getBounds();
+  const { workArea } = screen.getDisplayMatching(now);
+  const x = Math.min(workArea.x + workArea.width - size.width, Math.max(workArea.x, now.x));
+  perched = { scale: 1 };
+  overlay.setBounds({ ...size, x, y: Math.round(workArea.y + workArea.height - size.height * seats.kneel.line) });
+  toOverlay({ type: 'sit', seat: 'kneel' });
+  return true;
+}
+
+function leaveSeat() {
+  if (!perched) return false;
+  perched = null;
+  toOverlay({ type: 'sit', seat: null });
+  return true;
+}
+
+function standUp() {
+  if (leaveSeat()) placeOnScreen();
+}
+
+/** Rides along while the window moves, and finds another seat when it is gone or covered. */
+let riding;
+function followWindow() {
+  clearInterval(riding);
+  let ticks = 0;
+  let last = '';
+  riding = setInterval(() => {
+    if (!perched?.id) return clearInterval(riding);
+    if (dragging) return;
+    const { id, seatX } = perched;
+    const state = windows.windowState(id);
+    const place = JSON.stringify(state);
+    if (place === last && ++ticks % 15) return;
+    last = place;
+    const rect = state && screen.screenToDipRect(null, state.rect);
+    const size = windowSize();
+    const spot = rect && onWindow({ windows: otherWindows(), size, seat: seats.sit, screens: fullScreens(), at: { id, x: rect.x + seatX } });
+    if (!spot) return void sitDown();
+    perched.scale = spot.scale;
+    overlay.setBounds({ x: spot.x, y: spot.y, width: Math.round(size.width * spot.scale), height: Math.round(size.height * spot.scale) });
+  }, 40);
+}
+
+// ---------------------------------------------------------------- music
+
+/** Hears what the computer plays, only while she can be seen dancing to it. */
+function hearMusic() {
+  if (process.platform !== 'win32' || !overlay) return;
+  const on = settings.values.dance && !away && !gaming.on;
+  // Pages may only ask for the computer's sound right after a click, which this stands in for.
+  overlay.webContents.executeJavaScript(`hearMusic(${on})`, true).catch((error) => store.log({ tool: 'music', summary: 'Error', outcome: error.message }));
 }
 
 // ---------------------------------------------------------------- modes
@@ -190,6 +295,7 @@ function setGaming(on, auto = false) {
   gaming = { on, auto };
   toVoice({ type: 'config', config: { gaming: on } });
   toOverlay({ type: 'gaming', on });
+  hearMusic();
   if (on) overlay?.hide();
   else if (!away) overlay?.showInactive();
   refreshTray();
@@ -213,13 +319,21 @@ function watchForGames() {
   }, 4000);
 }
 
+const AT_LOGIN = '--at-login';
+function startWithWindows() {
+  // Run from source, Windows has to be told where the project is as well.
+  const args = app.isPackaged ? [AT_LOGIN] : [`"${app.getAppPath()}"`, AT_LOGIN];
+  app.setLoginItemSettings({ openAtLogin: settings.values.startWithWindows, path: process.execPath, args });
+}
+
 function applySettings(changes) {
   settings.update(changes);
   const { values } = settings;
   toVoice({ type: 'config', config: { voice: values.voice, speed: values.speed, sensitivity: values.sensitivity } });
   toOverlay({ type: 'settings', ...look() });
-  // Run from source, Windows has to be told where the project is as well.
-  if ('startWithWindows' in changes) app.setLoginItemSettings({ openAtLogin: values.startWithWindows, ...(app.isPackaged ? {} : { path: process.execPath, args: [`"${app.getAppPath()}"`] }) });
+  if ('startWithWindows' in changes) startWithWindows();
+  if ('dance' in changes) hearMusic();
+  if ('perch' in changes || 'scale' in changes) standUp();
   if ('scale' in changes && overlay) {
     const { x, y, width, height } = overlay.getBounds();
     const next = windowSize();
@@ -241,7 +355,7 @@ function startVoice() {
   const child = utilityProcess.fork(path.join(__dirname, 'voice.cjs'), [], { serviceName: 'Cai Lin voice', execArgv: ['--expose-gc'] });
   const { port1, port2 } = new MessageChannelMain();
   const threads = Math.max(2, Math.min(4, Math.floor(require('node:os').cpus().length / 2)));
-  child.postMessage({ type: 'start', dir: modelDir(), config: { voice: values.voice, speed: values.speed, sensitivity: values.sensitivity, gaming: gaming.on, threads, voiceprint: store.read('voiceprint.json', null) } }, [port1]);
+  child.postMessage({ type: 'start', dir: modelDir(), config: { voice: values.voice, speed: values.speed, sensitivity: values.sensitivity, gaming: gaming.on, threads, voiceprint: store.read('voiceprint.json', null), names: store.read('name.json', []) } }, [port1]);
   overlay.webContents.postMessage('voice-port', null, [port2]);
   child.on('message', onVoice);
   child.on('exit', () => {
@@ -255,23 +369,27 @@ function startVoice() {
 }
 
 function onVoice(message) {
+  if (['wake', 'listening'].includes(message.type)) earsOpen = true;
+  else if (['resting', 'heard', 'ready', 'enrolled', 'named'].includes(message.type)) earsOpen = false;
   if (message.type === 'wake') {
     stopExchange();
     // While she is away, a sound that was only like her name must not bring her back.
     if (away) return;
     if (gaming.on) toOverlay({ type: 'chime' });
   } else if (message.type === 'called') {
-    if (!away) return;
     comeBack();
+    if (perched?.scale < READABLE) standUp();
     toOverlay({ type: 'voice', state: 'wake' });
-    toOverlay({ type: 'cue', face: 'happy', move: 'greet' });
+    toOverlay({ type: 'cue', face: 'happy', move: 'wave' });
+    toOverlay({ type: 'chime' });
   } else if (message.type === 'heard') {
     toOverlay({ type: 'you', text: message.text });
     exchangeWith({ text: message.text, voice: true, speaker: message.speaker, tone: message.tone });
   } else if (message.type === 'enrolled') store.write('voiceprint.json', message.voiceprint);
+  else if (message.type === 'named') store.write('name.json', message.names);
   else if (message.type === 'error') store.log({ tool: 'voice', summary: 'Error', outcome: message.message });
   if (!away && ['wake', 'listening', 'resting', 'ready', 'heard'].includes(message.type)) toOverlay({ type: 'voice', state: message.type });
-  if (['enrolling', 'enrolled', 'resting'].includes(message.type)) toSettings(message.type === 'enrolled' ? { type: 'enrolled' } : message);
+  if (['enrolling', 'enrolled', 'naming', 'named', 'resting'].includes(message.type)) toSettings(message.type === 'enrolled' ? { type: 'enrolled' } : message);
 }
 
 let installing = null;
@@ -294,9 +412,12 @@ function stopExchange() {
   toVoice({ type: 'hush' });
 }
 
+// Sitting on a high window makes her small, and words in a small bubble are hard to read.
+const READABLE = 0.8;
 function exchangeWith(input) {
   stopExchange();
   lastContact = Date.now();
+  if (perched?.scale < READABLE) standUp();
   exchange = { voice: Boolean(input.voice), done: false, quiet: true, listen: false };
   toOverlay({ type: 'thinking' });
   agent.turn(input);
@@ -370,6 +491,15 @@ const host = {
   setVolume: onlyWindows(windows.setVolume),
   runCommand: onlyWindows(windows.runCommand),
   setGaming,
+  sit: (on) => {
+    if (on === 'stand') {
+      standUp();
+      return 'Standing.';
+    }
+    comeBack();
+    if (!sitDown({}, on === 'taskbar')) return 'There is nowhere to sit right now.';
+    return perched.id ? 'Sitting on the window.' : 'Sitting on the taskbar.';
+  },
   trash: (file) => shell.trashItem(file),
   openUrl: (url) => shell.openExternal(url),
   openPath: async (file) => {
@@ -408,6 +538,21 @@ function handle(channel, from, action) {
   });
 }
 
+const uninstaller = () => path.join(path.dirname(process.execPath), 'Uninstall Cai Lin.exe');
+
+const JOBS = { Browser: 'Control: windows, tasks and AI requests', GPU: 'Graphics: draws her on the graphics card', 'Network Service': 'Network: talks to the AI and Google', 'Audio Service': 'Sound: microphone and speakers', 'Cai Lin voice': 'Voice: hears you and speaks', 'Cai Lin voice download': 'Download: fetches her voice' };
+
+/** What each of the app's processes is for, largest first. */
+function processes() {
+  const pages = { [overlay?.webContents.getOSProcessId()]: 'Body: her movement, physics and poses', [settingsWindow?.webContents.getOSProcessId()]: 'This settings page' };
+  return app.getAppMetrics().map(({ pid, type, name, memory, cpu }) => ({
+    pid,
+    job: pages[pid] ?? JOBS[name] ?? JOBS[type] ?? name ?? type,
+    mb: Math.round((memory.privateBytes ?? memory.workingSetSize) / 1024),
+    cpu: Math.round((cpu.percentCPUUsage ?? 0) * 10) / 10,
+  })).sort((a, b) => b.mb - a.mb);
+}
+
 function settingsState() {
   return {
     settings: settings.visible(),
@@ -416,6 +561,8 @@ function settingsState() {
     enrolled: Boolean(store.read('voiceprint.json', null)),
     skills: skills.learned.map(({ example, pattern, uses }) => ({ example, pattern, uses })),
     facts: memory.facts,
+    names: store.read('name.json', []).length,
+    installed: app.isPackaged && fs.existsSync(uninstaller()),
     log: store.recentLog(60),
     spent: agent.spentToday(),
   };
@@ -427,6 +574,7 @@ function connectPages() {
     voice?.kill();
     voice = null;
     startVoice();
+    if (away) toOverlay({ type: 'away', on: true });
     if (!settings.get('claudeKey') && !settings.get('openaiKey') && !settings.get('openrouterKey') && !settings.values.localModel && !settings.values.claudeSignIn) openSettings();
     return look();
   });
@@ -448,19 +596,41 @@ function connectPages() {
   handle('photo', 'overlay', (data) => photo?.(data));
   handle('settings', 'overlay', openSettings);
   handle('solid', 'overlay', (solid) => overlay.setIgnoreMouseEvents(!solid, { forward: true }));
+  handle('seats', 'overlay', (lines) => {
+    seats = lines;
+    hearMusic();
+  });
+  handle('music', 'overlay', (style) => {
+    musicStyle = String(style);
+    // Dancing is better on her feet.
+    if (style && perched) standUp();
+  });
+  let moved = false;
   handle('drag', 'overlay', (on) => {
     clearInterval(drag);
+    dragging = Boolean(on);
     if (!on) {
-      const screens = screen.getAllDisplays().map(({ bounds }) => bounds);
-      if (settings.values.edgeHide && offScreen(overlay.getBounds(), screen.getCursorScreenPoint(), screens)) goAway();
-      else store.write('window.json', overlay.getBounds());
+      if (!moved) return;
+      const now = overlay.getBounds();
+      if (settings.values.edgeHide && offScreen(now, screen.getCursorScreenPoint(), fullScreens())) return goAway();
+      const x = now.x + now.width / 2;
+      const target = [0.47, 0.97].map((part) => droppedOn(otherWindows(), { x, y: now.y + now.height * part })).find(Boolean);
+      if (!target || !sitDown({ id: target.id, x })) store.write('window.json', now);
       return;
     }
+    moved = false;
     lastContact = Date.now();
     const start = screen.getCursorScreenPoint();
-    const bounds = overlay.getBounds();
+    let bounds = overlay.getBounds();
     drag = setInterval(() => {
       const now = screen.getCursorScreenPoint();
+      if (!moved && Math.hypot(now.x - start.x, now.y - start.y) < 6) return;
+      if (!moved && leaveSeat()) {
+        // Picked up from her seat, she hangs from the mouse at full size.
+        const { width, height } = windowSize();
+        bounds = { x: Math.round(start.x - width / 2), y: Math.round(start.y - height * 0.3) };
+      }
+      moved = true;
       overlay.setBounds({ ...windowSize(), x: bounds.x + now.x - start.x, y: bounds.y + now.y - start.y });
     }, 16);
   });
@@ -478,6 +648,22 @@ function connectPages() {
   });
 
   handle('quit', 'settings', () => app.quit());
+  handle('uninstall', 'settings', async () => {
+    const problem = await shell.openPath(uninstaller());
+    if (problem) throw new Error(problem);
+    app.quit();
+  });
+  handle('processes', 'settings', processes);
+  handle('local-models', 'settings', () => findLocal(settings.values.localUrl));
+  handle('teach-name', 'settings', () => {
+    toVoice({ type: 'name' });
+    return Boolean(voice);
+  });
+  handle('forget-name', 'settings', () => {
+    store.write('name.json', []);
+    toVoice({ type: 'config', config: { names: [] } });
+    return settingsState();
+  });
   handle('state', 'settings', settingsState);
   handle('save', 'settings', (changes) => {
     applySettings(changes);
@@ -531,12 +717,17 @@ app.whenReady().then(() => {
   const gate = new Gate({ confirm: askApproval, log: (entry) => store.log(entry) });
   agent = new Agent({ persona, settings: () => settings.all(), tools, gate, skills, memory, mandarin: new MandarinPractice(store), store, onEvent: onAgent });
 
+  // Started by Windows, she waits to be called. Opened by hand, she shows herself.
+  away = settings.values.onCall && process.argv.includes(AT_LOGIN);
+  if (settings.values.startWithWindows) startWithWindows();
   serveFiles();
   connectPages();
   createOverlay();
   createTray();
   watchForGames();
   watchPower();
+  watchQuiet();
+  setInterval(() => tray.setToolTip(`Cai Lin: ${gaming.on ? 'gaming mode' : away ? 'waiting for her name' : 'here'}, ${processes().reduce((sum, { mb }) => sum + mb, 0)} MB`), 10_000);
   globalShortcut.register('Control+Alt+C', showChat);
   globalShortcut.register('Control+Alt+G', () => setGaming(!gaming.on));
   setInterval(() => {

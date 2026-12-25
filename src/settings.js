@@ -47,6 +47,11 @@ function draw(state) {
   $('voice-missing').hidden = !state.missing;
   $('missing').textContent = `${state.missing} MB`;
   $('enrolled').textContent = state.enrolled ? 'She knows your voice. Other people can chat with her, but cannot make her do things.' : 'She does not know your voice yet, so anyone she hears can ask her for things.';
+  $('named').textContent = state.names ? 'She has learned how you say her name.' : 'If she misses her name, teach her how you say it.';
+  $('teach-name').disabled = Boolean(state.missing);
+  $('forget-name').hidden = !state.names;
+  $('leave').hidden = !state.settings.onCall;
+  $('uninstall').hidden = !state.installed;
   $('enrol').disabled = Boolean(state.missing);
   $('forget-voice').hidden = !state.enrolled;
   $('google').textContent = state.google ? 'Disconnect Google' : 'Connect Google';
@@ -66,6 +71,12 @@ for (const field of document.querySelectorAll('[data-secret]')) {
   field.onchange = () => field.value && run('save', { [field.dataset.secret]: field.value });
 }
 
+$('teach-name').onclick = async () => {
+  if (await call('teach-name').catch(() => false)) $('named').textContent = 'Say her name four times, pausing after each one.';
+  else fail(new Error('Her voice is not running yet. Try again in a moment.'));
+};
+$('forget-name').onclick = () => run('forget-name');
+$('uninstall').onclick = () => call('uninstall').catch(fail);
 $('quit').onclick = () => call('quit').catch(fail);
 
 $('install').onclick = () => {
@@ -79,6 +90,20 @@ $('enrol').onclick = async () => {
 };
 $('forget-voice').onclick = () => run('forget-voice');
 
+async function showLocal() {
+  const found = await call('local-models').catch(() => []);
+  $('local-models').replaceChildren(...found.flatMap(({ models }) => models).map((name) => new Option(name)));
+  $('local-found').textContent = found.length ? `Found ${found.map(({ url, models }) => `${models.length} ${models.length === 1 ? 'model' : 'models'} at ${url}`).join(', ')}.` : 'No local AI is running right now. Start Ollama or LM Studio, then open this page again.';
+}
+
+async function showProcesses() {
+  const list = await call('processes').catch(() => []);
+  fill('processes', list.map(({ job, mb, cpu, pid }) => item(job, `${mb} MB · ${cpu}% · PID ${pid}`)), 'Nothing.');
+}
+showLocal();
+showProcesses();
+setInterval(showProcesses, 3000);
+
 onNews((news) => {
   if (news.type === 'models') {
     if (news.error) {
@@ -90,7 +115,8 @@ onNews((news) => {
     $('progress-text').textContent = `${news.step} ${news.percent}%`;
     if (news.percent === 100) run('state');
   } else if (news.type === 'enrolling') $('enrolled').textContent = `Heard ${news.count} of 3. Go on.`;
-  else if (news.type === 'enrolled') run('state');
+  else if (news.type === 'naming') $('named').textContent = `Heard ${news.count} of 4. Again.`;
+  else if (news.type === 'enrolled' || news.type === 'named') run('state');
   else if (news.type === 'resting' && news.reason === 'timeout') run('state');
 });
 

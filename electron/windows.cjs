@@ -17,7 +17,19 @@ function windows() {
   const koffi = require('koffi');
   const user32 = koffi.load('user32.dll');
   const shell32 = koffi.load('shell32.dll');
+  const dwm = koffi.load('dwmapi.dll');
+  koffi.struct('RECT', { left: 'int32_t', top: 'int32_t', right: 'int32_t', bottom: 'int32_t' });
   api = {
+    top: user32.func('intptr_t __stdcall GetTopWindow(intptr_t parent)'),
+    next: user32.func('intptr_t __stdcall GetWindow(intptr_t window, uint32_t which)'),
+    shown: user32.func('int32_t __stdcall IsWindowVisible(intptr_t window)'),
+    iconic: user32.func('int32_t __stdcall IsIconic(intptr_t window)'),
+    zoomed: user32.func('int32_t __stdcall IsZoomed(intptr_t window)'),
+    titleLength: user32.func('int32_t __stdcall GetWindowTextLengthW(intptr_t window)'),
+    style: user32.func('int32_t __stdcall GetWindowLongW(intptr_t window, int32_t index)'),
+    owner: user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t window, _Out_ uint32_t *process)'),
+    bounds: dwm.func('DwmGetWindowAttribute', 'int32_t', ['intptr_t', 'uint32_t', koffi.out(koffi.pointer('RECT')), 'uint32_t']),
+    cloaked: dwm.func('DwmGetWindowAttribute', 'int32_t', ['intptr_t', 'uint32_t', koffi.out(koffi.pointer('uint32_t')), 'uint32_t']),
     key: user32.func('void __stdcall keybd_event(uint8_t vk, uint8_t scan, uint32_t flags, uintptr_t extra)'),
     scan: user32.func('uint32_t __stdcall MapVirtualKeyW(uint32_t code, uint32_t type)'),
     state: shell32.func('int32_t __stdcall SHQueryUserNotificationState(_Out_ int32_t *state)'),
@@ -54,6 +66,36 @@ function gameInFront() {
   const state = [0];
   windows().state(state);
   return state[0] === 3;
+}
+
+const VISIBLE_FRAME = 9;
+const CLOAKED = 14;
+const TOOL_WINDOW = 0x80;
+
+/** Where a window is drawn, in screen pixels and without its invisible border. */
+function windowState(id) {
+  const { bounds, shown, iconic, zoomed, cloaked } = windows();
+  if (!shown(id)) return null;
+  const hidden = [0];
+  cloaked(id, CLOAKED, hidden, 4);
+  const box = {};
+  if (hidden[0] || bounds(id, VISIBLE_FRAME, box, 16)) return null;
+  return { id, rect: { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top }, minimized: Boolean(iconic(id)), maximized: Boolean(zoomed(id)) };
+}
+
+/** The ordinary windows of other programs, front to back. */
+function listWindows() {
+  const { top, next, shown, titleLength, style, owner } = windows();
+  const found = [];
+  for (let id = top(0), i = 0; id && i < 600; id = next(id, 2), i++) {
+    if (!shown(id) || !titleLength(id) || style(id, -20) & TOOL_WINDOW) continue;
+    const process_ = [0];
+    owner(id, process_);
+    if (process_[0] === process.pid) continue;
+    const state = windowState(id);
+    if (state && state.rect.width > 0) found.push(state);
+  }
+  return found;
 }
 
 const powershell = (command, timeout) =>
@@ -113,4 +155,4 @@ async function typeText(text) {
   }
 }
 
-module.exports = { pressKeys, setVolume, gameInFront, runCommand, openApp, typeText, findApp };
+module.exports = { pressKeys, setVolume, gameInFront, runCommand, openApp, typeText, findApp, listWindows, windowState };

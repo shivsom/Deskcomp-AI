@@ -2,7 +2,7 @@
   "name": "ai-deskcom",
   "productName": "Cai Lin",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Cai Lin, a voice-driven desktop companion",
   "author": "shivsom",
   "license": "MIT",
@@ -61,14 +61,18 @@
     "win": {
       "icon": "electron/icon.png",
       "artifactName": "Cai-Lin-${version}.${ext}",
-      "signExecutable": false
+      "signExecutable": false,
+      "executableName": "Cai Lin"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Cai-Lin-Setup-${version}.${ext}"
+      "artifactName": "Cai-Lin-Setup-${version}.${ext}",
+      "include": "build/installer.nsh",
+      "shortcutName": "Cai Lin",
+      "uninstallDisplayName": "Cai Lin ${version}"
     }
   }
 }

@@ -25,6 +25,10 @@ const DEFAULTS = {
   idlePoses: true,
   edgeHide: true,
   batteryHide: 10,
+  onCall: false,
+  leaveAfter: 10,
+  perch: true,
+  dance: true,
 };
 
 const SECRETS = ['claudeKey', 'openaiKey', 'openrouterKey', 'googleId', 'googleSecret', 'googleRefresh'];

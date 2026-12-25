@@ -3,22 +3,9 @@
 // a template, so the same kind of request is free the next time.
 // A saved skill still goes through the permission gate, every step, every run.
 
-const NAME = "(?:(?:cai|kai|kay|kei|ky|tsai|sai|chai|h|k)[\\s-]?(?:lin|lynn|ling|lyn|ly|li|l|lean)\\b|(?:cai|kai|kaiin|kayin|kain|kin|kiin)\\b|(?:彩|开|凯|采|蔡)(?:琳|林|鳞|麟|玲)?)";
-const CALL = new RegExp(`^(?:(?:hey|hi|ok|okay|hello|嘿|嗨)[\\s,，]+)?${NAME}[\\s,，.。!！:]+`, 'i');
+const { EXACT } = require('./name.cjs');
 
-const LIKE_NAME = /(?:^|\s)(?:[kcqgths]|ts)[aeiy]\w*|^h\b|[彩开凯采蔡才财猜琳林]/i;
-
-/**
- * What follows her name in speech that woke her. The sound handed over may
- * begin with the end of an earlier sentence, which is dropped. Returns null
- * when nothing in the opening resembles her name, so it was a false alarm.
- */
-function afterName(text) {
-  const opening = text.split(' ').slice(0, 8).join(' ').slice(0, 60);
-  const found = opening.match(new RegExp(`(?:^|[\\s,，.。!！?？])${NAME}`, 'i'));
-  if (found) return text.slice(found.index + found[0].length).replace(/^[\s,，.。!！?？:]+/, '');
-  return LIKE_NAME.test(text.split(' ').slice(0, 4).join(' ').slice(0, 24)) ? text : null;
-}
+const CALL = new RegExp(`^(?:(?:hey|hi|ok|okay|hello|嘿|嗨)[\\s,，]+)?${EXACT}[\\s,，.。!！:]+`, 'i');
 
 const PLACE = '(?:the |my )?(desktop|documents|downloads|pictures|music|videos)';
 
@@ -29,6 +16,9 @@ const BUILT_IN = [
   [/^(?:pause|play|resume|stop)(?: (?:the |my )?(?:music|song|video|media))?$/i, () => [['media_control', { action: 'play_pause' }]]],
   [/^(?:next|skip)(?: (?:the |this )?(?:song|track|music|one))?$/i, () => [['media_control', { action: 'next' }]]],
   [/^(?:previous|last) (?:song|track|one)$/i, () => [['media_control', { action: 'previous' }]]],
+  [/^(?:please )?(?:come )?sit(?: down)?(?: here| (?:on|at) (?:the |my |this )?(?:top of (?:the |my |this )?)?(window|taskbar|task bar))?$/i, ([, place = 'window']) => [['sit', { on: /task/i.test(place) ? 'taskbar' : 'window' }]]],
+  [/^(?:please )?(?:stand up|get up|get down)$/i, () => [['sit', { on: 'stand' }]]],
+  [/^(?:坐下|坐)$/, () => [['sit', { on: 'window' }]]],
   [/^(?:turn |switch )?(on|off|start|stop|enable|disable) gam(?:e|ing) mode$/i, ([, w]) => [['gaming_mode', { on: /on|start|enable/i.test(w) }]]],
   [/^(?:turn |switch )?gam(?:e|ing) mode (on|off)$/i, ([, w]) => [['gaming_mode', { on: /on/i.test(w) }]]],
   [new RegExp(`^(?:make|create|add)(?: me)? (?:a )?(?:new )?folder (?:called |named? )?["']?([\\w][\\w \\-.]{0,40}?)["']?(?: (?:on|in) ${PLACE})?$`, 'i'), ([, name, place = 'desktop']) => (JOINING.test(name) || /^(for|in|on|inside|with)\b/i.test(name) ? null : [['create_folder', { path: `${place.toLowerCase()}/${name}` }]])],
@@ -161,4 +151,4 @@ class Skills {
   }
 }
 
-module.exports = { Skills, learn, fill, tidy, afterName };
+module.exports = { Skills, learn, fill, tidy };

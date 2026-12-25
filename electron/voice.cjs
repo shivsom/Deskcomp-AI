@@ -5,18 +5,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const sherpa = require('sherpa-onnx-node');
-const { afterName } = require('../core/skills.cjs');
+const { afterName, nameKey } = require('../core/name.cjs');
 
 const RATE = 16000;
 const VAD_WINDOW = 512;
-const IDLE_UNLOAD_MS = 4 * 60_000;
+const IDLE_UNLOAD_MS = 2 * 60_000;
 const SAME_VOICE = 0.45;
 // The name is recognised a moment after it was said, by which time the request
 // has begun. Seconds of earlier sound handed on so its start is not lost.
 const LOOK_BACK = 1.8;
+// Enough of an utterance to hold a greeting and her name.
+const OPENING = 2;
+const LOUD = 0.4;
+const MOST_GAIN = 12;
+const NAME_TRIES = 4;
 
 // How the name comes out of different mouths, in the wake model's phonemes.
-const WAKE = ['K AY1 L IH1 N', 'K AY1 L IY1 N', 'K EY1 L IH1 N', 'K AY1 L IH2 N', 'K AY1 L IH0 N', 'T S AY1 L IH1 N', 'S AY1 L IH1 N', 'c ǎi l ín', 'c ài l ín', 'k ǎi l ín'];
+const WAKE = ['K AY1 L IH1 N', 'K AY1 L IY1 N', 'K EY1 L IH1 N', 'K AY1 L IH2 N', 'K AY1 L IH0 N', 'T S AY1 L IH1 N', 'S AY1 L IH1 N', 'c ǎi l ín', 'c ài l ín', 'k ǎi l ín', 'c ǎi l íng', 'g āi l ín', 'k āi l ín'];
 
 // Xiaoyi, a Mandarin voice that also speaks English, so she always sounds like herself.
 const KOKORO_VOICE = 48;
@@ -32,7 +37,15 @@ class Voice {
     this.epoch = 0;
     this.pending = new Float32Array(0);
     this.recent = new Float32Array(0);
+    this.level = 0.1;
     this.loadWake();
+    // Splits everything she overhears into utterances, to check how each one opens.
+    this.ears = new sherpa.Vad(
+      { sileroVad: { model: this.at('vad.onnx'), threshold: 0.45, minSpeechDuration: 0.15, minSilenceDuration: 0.35, maxSpeechDuration: 20, windowSize: VAD_WINDOW }, sampleRate: RATE, numThreads: 1, provider: 'cpu' },
+      5,
+    );
+    this.overheard = new Float32Array(0);
+    this.opening = null;
     this.vad = new sherpa.Vad(
       { sileroVad: { model: this.at('vad.onnx'), threshold: 0.5, minSpeechDuration: 0.2, minSilenceDuration: 0.7, maxSpeechDuration: 20, windowSize: VAD_WINDOW }, sampleRate: RATE, numThreads: 1, provider: 'cpu' },
       30,
@@ -68,11 +81,13 @@ class Voice {
     return this[name];
   }
 
+  /** Stays in memory, because every utterance may be a call. */
   asr() {
-    return this.need('asrModel', () => new sherpa.OfflineRecognizer({
+    this.asrModel ??= new sherpa.OfflineRecognizer({
       featConfig: { sampleRate: RATE, featureDim: 80 },
       modelConfig: { senseVoice: { model: this.at('asr', 'model.int8.onnx'), language: 'auto', useInverseTextNormalization: 1 }, tokens: this.at('asr', 'tokens.txt'), numThreads: 2, provider: 'cpu' },
-    }));
+    });
+    return this.asrModel;
   }
 
   /** The natural voice normally; the feather-light one while gaming. */
@@ -101,21 +116,31 @@ class Voice {
 
   /** @param {Float32Array} samples 16 kHz mono from the microphone */
   hear(samples) {
+    this.take(this.amplify(samples));
+  }
+
+  /** Lifts a quiet microphone. The level follows loud sound at once and fades over seconds. */
+  amplify(samples) {
+    let peak = 0;
+    for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+    this.level = Math.max(peak, this.level * 0.985, LOUD / MOST_GAIN);
+    const gain = Math.max(1, LOUD / this.level);
+    return gain === 1 ? samples : samples.map((sample) => sample * gain);
+  }
+
+  take(samples) {
     if (this.state === 'idle') {
       this.recent = join(this.recent, samples).slice(-RATE * LOOK_BACK);
       this.wakeStream.acceptWaveform({ sampleRate: RATE, samples });
       while (this.kws.isReady(this.wakeStream)) {
         this.kws.decode(this.wakeStream);
         if (this.kws.getResult(this.wakeStream).keyword) {
-          this.wakeStream = this.kws.createStream();
-          this.hush();
-          this.post({ type: 'wake' });
-          this.listen(6000);
-          this.woken = true;
-          this.hear(this.recent);
+          const sound = this.recent;
+          this.wake(sound, this.isName(sound, true));
           return;
         }
       }
+      this.checkOpening(samples);
       return;
     }
     this.pending = join(this.pending, samples);
@@ -130,9 +155,64 @@ class Voice {
     } else if (Date.now() > this.deadline) this.rest('timeout');
   }
 
+  /**
+   * The wake model is quick but misses many accents. As a second chance, the
+   * first words of each utterance go through the full recogniser.
+   */
+  checkOpening(samples) {
+    this.overheard = join(this.overheard, samples);
+    let at = 0;
+    for (; at + VAD_WINDOW <= this.overheard.length; at += VAD_WINDOW) this.ears.acceptWaveform(this.overheard.slice(at, at + VAD_WINDOW));
+    this.overheard = this.overheard.slice(at);
+    const talking = this.ears.isDetected();
+    let ended = false;
+    while (!this.ears.isEmpty()) {
+      this.ears.pop();
+      ended = true;
+    }
+    if (talking && !this.opening) this.opening = { sound: this.recent.slice(-RATE * 0.6), checked: false };
+    else if (this.opening && !this.opening.checked) this.opening.sound = join(this.opening.sound, samples);
+    if (!this.opening) return;
+    const { sound, checked } = this.opening;
+    if (!checked && (ended || !talking || sound.length >= RATE * OPENING)) {
+      this.opening.checked = true;
+      this.opening.sound = null;
+      if (this.isName(sound)) return this.wake(sound, true);
+    }
+    if (!talking) this.opening = null;
+  }
+
+  isName(sound, spotted) {
+    const { names, sensitivity } = this.config;
+    return afterName(this.write(sound).text, names, sensitivity >= 0.3, spotted) !== null;
+  }
+
+  /** Starts listening. Until her name is confirmed, she stays hidden if she was. */
+  wake(sound, confirmed) {
+    this.wakeStream = this.kws.createStream();
+    this.hush();
+    this.post({ type: 'wake' });
+    if (confirmed) this.post({ type: 'called' });
+    this.listen(6000);
+    this.woken = true;
+    this.known = confirmed;
+    this.take(sound);
+  }
+
+  write(samples) {
+    const recognizer = this.asr();
+    const stream = recognizer.createStream();
+    stream.acceptWaveform({ sampleRate: RATE, samples });
+    recognizer.decode(stream);
+    return recognizer.getResult(stream);
+  }
+
   listen(patience) {
     this.state = 'listening';
     this.woken = false;
+    this.known = false;
+    this.opening = null;
+    this.ears.reset();
     this.vad.reset();
     this.pending = new Float32Array(0);
     this.deadline = Date.now() + patience;
@@ -143,19 +223,20 @@ class Voice {
   rest(reason) {
     this.state = 'idle';
     this.enrolling = null;
+    this.naming = null;
     this.post({ type: 'resting', reason });
   }
 
   understand(samples) {
     if (this.enrolling) return this.enrol(samples);
-    const recognizer = this.asr();
-    const stream = recognizer.createStream();
-    stream.acceptWaveform({ sampleRate: RATE, samples });
-    recognizer.decode(stream);
-    const { text, emotion = '' } = recognizer.getResult(stream);
-    const request = this.woken ? afterName(text) : text;
+    const { text, emotion = '' } = this.write(samples);
+    if (this.naming) return this.learnName(text);
+    const { names, sensitivity } = this.config;
+    let request = this.woken ? afterName(text, names, sensitivity >= 0.3, true) : text;
+    // The whole sentence can read differently from its first words, which did hold her name.
+    if (request === null && this.known) request = text;
     if (request === null) return this.rest('false alarm');
-    if (this.woken) this.post({ type: 'called' });
+    if (this.woken && !this.known) this.post({ type: 'called' });
     if (!/[\p{L}\p{N}]/u.test(request)) {
       // A cough, or just her name: keep waiting for the request.
       this.woken = false;
@@ -196,6 +277,28 @@ class Voice {
     this.config.voiceprint = voiceprint;
     this.state = 'idle';
     this.post({ type: 'enrolled', voiceprint });
+  }
+
+  /** He says her name a few times, and she remembers how it is written down. */
+  startNaming() {
+    this.hush();
+    this.listen(15000);
+    this.naming = [];
+  }
+
+  learnName(text) {
+    this.deadline = Date.now() + 15000;
+    const key = nameKey(text);
+    // Longer than a name means he said something else.
+    if (key.length < 2 || key.length > 12) return;
+    this.naming.push(key);
+    const count = this.naming.length;
+    if (count < NAME_TRIES) return this.post({ type: 'naming', count });
+    const names = [...new Set([...(this.config.names ?? []), ...this.naming])].slice(-12);
+    this.config.names = names;
+    this.naming = null;
+    this.state = 'idle';
+    this.post({ type: 'named', names });
   }
 
   say(text, slow) {
@@ -271,6 +374,7 @@ function serve(port) {
       else if (data.type === 'listen') voice.listen(data.patience);
       else if (data.type === 'rest') voice.rest('asked');
       else if (data.type === 'enrol') voice.startEnrol();
+      else if (data.type === 'name') voice.startNaming();
       else if (data.type === 'config') {
         const wake = data.config.sensitivity !== undefined && data.config.sensitivity !== voice.config.sensitivity;
         Object.assign(voice.config, data.config);
