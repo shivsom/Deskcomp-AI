@@ -9,12 +9,15 @@ const { Reminders, Memory } = require('../core/reminders.cjs');
 const { MandarinPractice } = require('../core/mandarin.cjs');
 const { Agent } = require('../core/agent.cjs');
 
+const homes = [];
+process.once('exit', () => homes.forEach((home) => fs.rmSync(home, { recursive: true, force: true })));
+
 /** A whole assistant on a throwaway home folder, with a scripted model. */
 function world({ replies = [], approve = () => true, settings = {}, google } = {}) {
   // The Windows temp folder is inside AppData, which she is not allowed to touch.
   const base = process.platform === 'win32' ? os.homedir() : os.tmpdir();
   const home = fs.realpathSync(fs.mkdtempSync(path.join(base, 'deskcom-test-')));
-  process.once('exit', () => fs.rmSync(home, { recursive: true, force: true }));
+  homes.push(home);
   const places = { home };
   for (const name of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
     places[name] = path.join(home, name);
