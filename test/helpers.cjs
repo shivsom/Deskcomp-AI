@@ -11,7 +11,10 @@ const { Agent } = require('../core/agent.cjs');
 
 /** A whole assistant on a throwaway home folder, with a scripted model. */
 function world({ replies = [], approve = () => true, settings = {}, google } = {}) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deskcom-')));
+  // The Windows temp folder is inside AppData, which she is not allowed to touch.
+  const base = process.platform === 'win32' ? os.homedir() : os.tmpdir();
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(base, 'deskcom-test-')));
+  process.once('exit', () => fs.rmSync(home, { recursive: true, force: true }));
   const places = { home };
   for (const name of ['desktop', 'documents', 'downloads', 'pictures', 'music', 'videos']) {
     places[name] = path.join(home, name);

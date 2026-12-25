@@ -50,7 +50,7 @@ test('secrets stay closed, also through a link', async () => {
   const w = world();
   fs.mkdirSync(path.join(w.home, '.ssh'));
   fs.writeFileSync(path.join(w.home, '.ssh/id_rsa'), 'key');
-  fs.symlinkSync(path.join(w.home, '.ssh'), path.join(w.places.desktop, 'innocent'));
+  fs.symlinkSync(path.join(w.home, '.ssh'), path.join(w.places.desktop, 'innocent'), 'junction');
   for (const p of ['home/.ssh/id_rsa', 'desktop/innocent/id_rsa', 'desktop/../.ssh/config', 'documents/.env']) {
     const result = await call(w, 'read_file', { path: p });
     assert.match(result.text, /off limits/, p);
