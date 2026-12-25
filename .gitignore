@@ -1,0 +1,8 @@
+node_modules/
+dist/
+release/
+*.log
+
+# Motion clips are fetched by scripts/fetch-clips.mjs; their terms do not allow
+# handing them out as separate files.
+src/public/avatar/*.vrma

@@ -1,0 +1,95 @@
+const { call, onNews } = window.deskcom;
+const $ = (id) => document.getElementById(id);
+
+const readable = (message) => message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+
+function fail(error) {
+  $('error').textContent = readable(error.message);
+  $('error').hidden = false;
+  setTimeout(() => ($('error').hidden = true), 8000);
+}
+
+const run = (...args) => call(...args).then((state) => state?.settings && draw(state), fail);
+
+function item(text, note, button) {
+  const row = document.createElement('li');
+  const words = document.createElement('span');
+  words.textContent = text;
+  row.append(words);
+  if (note) {
+    const small = document.createElement('small');
+    small.textContent = note;
+    row.append(small);
+  }
+  if (button) {
+    const forget = document.createElement('button');
+    forget.textContent = 'Forget';
+    forget.onclick = button;
+    row.append(forget);
+  }
+  return row;
+}
+
+const fill = (id, rows, empty) => $(id).replaceChildren(...(rows.length ? rows : [item(empty)]));
+
+function draw(state) {
+  for (const field of document.querySelectorAll('[data-setting]')) {
+    if (field === document.activeElement && field.type !== 'checkbox') continue;
+    const value = state.settings[field.dataset.setting];
+    if (field.type === 'checkbox') field.checked = value;
+    else field.value = value;
+  }
+  for (const field of document.querySelectorAll('[data-secret]')) {
+    field.value = '';
+    field.placeholder = state.settings.saved[field.dataset.secret] ? 'Saved. Paste a new one to replace it' : 'Not set';
+  }
+  $('spent').textContent = `$${state.spent.toFixed(3)}`;
+  $('voice-missing').hidden = !state.missing;
+  $('missing').textContent = `${state.missing} MB`;
+  $('enrolled').textContent = state.enrolled ? 'She knows your voice. Other people can chat with her, but cannot make her do things.' : 'She does not know your voice yet, so anyone she hears can ask her for things.';
+  $('enrol').disabled = Boolean(state.missing);
+  $('forget-voice').hidden = !state.enrolled;
+  $('google').textContent = state.google ? 'Disconnect Google' : 'Connect Google';
+  $('google').onclick = () => run('google', !state.google);
+  fill('skills', state.skills.map(({ example, pattern, uses }) => item(example, `used ${uses}×`, () => run('forget-skill', pattern))), 'Nothing yet. Ask her to do something new and she will learn it.');
+  fill('facts', state.facts.map((fact) => item(fact, '', () => run('forget-fact', fact))), 'Nothing yet.');
+  fill('log', state.log.map(({ at, summary, detail, outcome }) => item(`${summary}${detail ? `: ${detail.slice(0, 160)}` : ''}`, `${new Date(at).toLocaleString()} · ${outcome}`)), 'Nothing yet.');
+}
+
+for (const field of document.querySelectorAll('[data-setting]')) {
+  field.onchange = () => {
+    const number = field.type === 'range' || field.type === 'number';
+    run('save', { [field.dataset.setting]: field.type === 'checkbox' ? field.checked : number ? Number(field.value) : field.value.trim() });
+  };
+}
+for (const field of document.querySelectorAll('[data-secret]')) {
+  field.onchange = () => field.value && run('save', { [field.dataset.secret]: field.value });
+}
+
+$('install').onclick = () => {
+  $('install').disabled = true;
+  $('progress').hidden = false;
+  call('install-voice').catch(fail);
+};
+$('enrol').onclick = async () => {
+  if (await call('enrol').catch(() => false)) $('enrolled').textContent = 'Say three different sentences, pausing after each one.';
+  else fail(new Error('Her voice is not running yet. Try again in a moment.'));
+};
+$('forget-voice').onclick = () => run('forget-voice');
+
+onNews((news) => {
+  if (news.type === 'models') {
+    if (news.error) {
+      $('install').disabled = false;
+      $('progress-text').textContent = news.error;
+      return;
+    }
+    $('progress').value = news.percent;
+    $('progress-text').textContent = `${news.step} ${news.percent}%`;
+    if (news.percent === 100) run('state');
+  } else if (news.type === 'enrolling') $('enrolled').textContent = `Heard ${news.count} of 3. Go on.`;
+  else if (news.type === 'enrolled') run('state');
+  else if (news.type === 'resting' && news.reason === 'timeout') run('state');
+});
+
+run('state');
