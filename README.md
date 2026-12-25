@@ -5,7 +5,7 @@ her name, talks in English and Mandarin, and does things on the computer.
 
 ## Set up
 
-1. Run `Cai-Lin-Setup-0.3.0.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
+1. Run `Cai-Lin-Setup-0.3.1.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
    signed, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
 2. Right-click her to open settings, and give her a mind. One is enough:
    - **Claude:** run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and tick the sign-in box, or paste an API key.

@@ -274,7 +274,7 @@ function followWindow() {
     const rect = state && screen.screenToDipRect(null, state.rect);
     const size = windowSize();
     const spot = rect && onWindow({ windows: otherWindows(), size, seat: seats.sit, screens: fullScreens(), at: { id, x: rect.x + seatX } });
-    if (!spot) return void sitDown();
+    if (!spot) return void sitDown({}, Boolean(state?.minimized));
     perched.scale = spot.scale;
     overlay.setBounds({ x: spot.x, y: spot.y, width: Math.round(size.width * spot.scale), height: Math.round(size.height * spot.scale) });
   }, 40);

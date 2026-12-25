@@ -2,7 +2,7 @@
   "name": "ai-deskcom",
   "productName": "Cai Lin",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Cai Lin, a voice-driven desktop companion",
   "author": "shivsom",
   "license": "MIT",

@@ -71,6 +71,7 @@ function gameInFront() {
 const VISIBLE_FRAME = 9;
 const CLOAKED = 14;
 const TOOL_WINDOW = 0x80;
+const ON_TOP = 0x8;
 
 /** Where a window is drawn, in screen pixels and without its invisible border. */
 function windowState(id) {
@@ -93,7 +94,7 @@ function listWindows() {
     owner(id, process_);
     if (process_[0] === process.pid) continue;
     const state = windowState(id);
-    if (state && state.rect.width > 0) found.push(state);
+    if (state && state.rect.width > 0) found.push({ ...state, popup: Boolean(style(id, -20) & ON_TOP) });
   }
   return found;
 }

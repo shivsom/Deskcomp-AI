@@ -291,6 +291,7 @@ test('she sits only where there is a free edge and room above it', () => {
   assert.equal(onWindow({ ...base, windows: [{ ...low, maximized: true }] }), null);
   const cover = { id: 2, rect: { x: 0, y: 0, width: 1920, height: 1080 }, maximized: true };
   assert.equal(onWindow({ ...base, windows: [cover, low] }), null);
+  assert.equal(onWindow({ ...base, windows: [{ ...low, id: 3, popup: true }] }), null);
   assert.equal(droppedOn([low], { x: 600, y: 520 }).id, 1);
   assert.equal(droppedOn([low], { x: 600, y: 700 }), null);
 });

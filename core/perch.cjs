@@ -7,14 +7,15 @@ const SMALLEST = 0.5;
 
 /**
  * @param {object} spot {windows, size, seat, screens, at}
- *   windows: front to back, {id, rect, minimized, maximized}
+ *   windows: front to back, {id, rect, minimized, maximized, popup}
  *   size: her full window size, seat: how far down it her seat is, 0 to 1
  *   at: {x, id?} where she was put, if she was
  * @returns {{id, scale, x, y, seatX}|null}
  */
 function onWindow({ windows, size, seat, screens, at = {} }) {
-  for (const { id, rect, minimized, maximized } of windows) {
-    if (minimized || maximized || rect.width < 260 || (at.id !== undefined && at.id !== id)) continue;
+  for (const { id, rect, minimized, maximized, popup } of windows) {
+    // Notifications and the like are gone again in seconds.
+    if (popup || minimized || maximized || rect.width < 260 || (at.id !== undefined && at.id !== id)) continue;
     const seatX = Math.min(rect.x + rect.width - 60, Math.max(rect.x + 60, at.x ?? rect.x + rect.width - FROM_RIGHT));
     const screen = screens.find((area) => inside(seatX, rect.y + 2, area));
     if (!screen) continue;
@@ -32,7 +33,7 @@ function onWindow({ windows, size, seat, screens, at = {} }) {
 
 /** The window whose top edge she was dropped on, if any. */
 function droppedOn(windows, seat, reach = 45) {
-  return windows.find(({ rect, minimized, maximized }) => !minimized && !maximized && seat.x > rect.x && seat.x < rect.x + rect.width && Math.abs(seat.y - rect.y) < reach) ?? null;
+  return windows.find(({ rect, minimized, maximized, popup }) => !popup && !minimized && !maximized && seat.x > rect.x && seat.x < rect.x + rect.width && Math.abs(seat.y - rect.y) < reach) ?? null;
 }
 
 module.exports = { onWindow, droppedOn };
