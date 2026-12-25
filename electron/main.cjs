@@ -26,6 +26,8 @@ const FOLLOW_UP_MS = 6000;
 const APPROVAL_MS = 60_000;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+// The installer's id, so that Windows files her startup entry and notifications under it.
+app.setAppUserModelId('com.shivsom.cailin');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let overlay;

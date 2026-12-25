@@ -37,7 +37,7 @@ if (process.argv.includes('--target')) {
   const data = path.join(OUT, 'app');
   fs.rmSync(path.join(data, 'data'), { recursive: true, force: true });
   fs.mkdirSync(path.join(data, 'data'), { recursive: true });
-  fs.writeFileSync(path.join(data, 'data', 'settings.json'), JSON.stringify({ wakeWord: false, autoGaming: false }));
+  fs.writeFileSync(path.join(data, 'data', 'settings.json'), JSON.stringify({ wakeWord: false, localModel: 'test' }));
   app.setPath('userData', data);
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (name, fn) =>
@@ -52,7 +52,7 @@ if (process.argv.includes('--target')) {
     .whenReady()
     .then(async () => {
       await wait(5000);
-      const her = BrowserWindow.getAllWindows()[0];
+      const her = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('index.html'));
       const say = (t) => her.webContents.executeJavaScript(`deskcom.call('say', ${JSON.stringify(t)})`);
       const shot = async (n) => fs.writeFileSync(path.join(OUT, n + '.png'), (await her.webContents.capturePage()).toPNG());
       log('display', screen.getPrimaryDisplay().bounds, screen.getPrimaryDisplay().workArea, screen.getPrimaryDisplay().scaleFactor);

@@ -127,8 +127,8 @@ export const DANCES = {
   lively: {
     live: (b) => ({
       spine: [0, beat(b, 10, 2), beat(b, 6, 2)], head: [beat(b, 6), 0, -beat(b, 8, 2)],
-      leftUpperArm: [0, -10, 18 + beat(b, 16)], rightUpperArm: [0, 10, -18 + beat(b, 16)],
-      leftLowerArm: [0, -12, 58 + beat(b, 18)], rightLowerArm: [0, 12, -58 + beat(b, 18)],
+      leftUpperArm: [0, -14, -26 + beat(b, 14)], rightUpperArm: [0, 14, 26 + beat(b, 14)],
+      leftLowerArm: [0, -20, 100 + beat(b, 16)], rightLowerArm: [0, 20, -100 + beat(b, 16)],
     }),
     lift: (b) => Math.abs(Math.sin(b * Math.PI)) * 0.035,
   },
