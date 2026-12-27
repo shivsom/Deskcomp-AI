@@ -552,7 +552,7 @@ function handle(channel, from, action) {
 
 const uninstaller = () => path.join(path.dirname(process.execPath), 'Uninstall Cai Lin.exe');
 
-const JOBS = { Browser: 'Control: windows, tasks and AI requests', GPU: 'Graphics: draws her on the graphics card', 'Network Service': 'Network: talks to the AI and Google', 'Audio Service': 'Sound: microphone and speakers', 'Cai Lin voice': 'Voice: hears you and speaks', 'Cai Lin voice download': 'Download: fetches her voice' };
+const JOBS = { Browser: 'Control: windows, tasks and AI requests', GPU: 'Graphics: draws her on the graphics card', 'Network Service': 'Network: talks to the AI and Google', 'Audio Service': 'Sound: microphone and speakers', 'Video Capture': 'Camera: only for photos you ask for', 'Cai Lin voice': 'Voice: hears you and speaks', 'Cai Lin voice download': 'Download: fetches her voice' };
 
 /** What each of the app's processes is for, largest first. */
 function processes() {

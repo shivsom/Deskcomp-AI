@@ -80,7 +80,7 @@ export const POSES = {
   // A hand behind her ear, for as long as she listens.
   listen: {
     hold: Infinity,
-    bones: { rightUpperArm: [0, 24, 4], rightLowerArm: [0, 42, -138], ...curl('right', 12), leftUpperArm: [0, 12, -48], leftLowerArm: [0, 25, -98], ...curl('left', 35), spine: [5, 0, 0] },
+    bones: { rightUpperArm: [0, 20, 25], rightLowerArm: [0, 140, -40], ...curl('right', 12), leftUpperArm: [0, 12, -48], leftLowerArm: [0, 25, -98], ...curl('left', 35), spine: [5, 0, 0] },
     live: (t) => ({ head: [4, 6, 9 + wave(t, 0.3, 2)] }),
   },
   // While he drags her around.

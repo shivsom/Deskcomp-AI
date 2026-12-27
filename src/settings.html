@@ -118,7 +118,7 @@
         <h1 id="looks-title">Looks and moves</h1>
         <label>Size <input type="range" min="0.6" max="1.6" step="0.1" data-setting="scale" /></label>
         <label>Movement of hair, clothes and body <input type="range" min="0" max="2" step="0.1" data-setting="motion" /></label>
-        <label>Your own .vrm or .glb model <input data-setting="avatarFile" placeholder="Full path, or empty for the built-in Cai Lin" /></label>
+        <label>Your own .vrm or .glb model <input data-setting="avatarFile" placeholder="Path to the file" /></label>
         <p class="hint">A .glb needs a human skeleton to pose. Without one she can only sway, lean and turn her head.</p>
         <h2>By herself</h2>
         <label class="check"><input type="checkbox" data-setting="idlePoses" /> Pose by herself when nothing is happening</label>
@@ -132,7 +132,7 @@
         <p class="hint">Create a "Desktop app" OAuth client in Google Cloud and paste its details. The guide in the README has the steps. She can read, and asks before every send or change.</p>
         <label>Client ID <input data-secret="googleId" type="password" /></label>
         <label>Client secret <input data-secret="googleSecret" type="password" /></label>
-        <div class="row"><button id="google"></button></div>
+        <div class="row"><button id="google-connect"></button></div>
       </section>
 
       <section id="memory" aria-labelledby="memory-title" hidden>

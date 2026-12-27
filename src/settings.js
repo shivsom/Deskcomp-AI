@@ -141,8 +141,8 @@ function draw(state) {
   $('uninstall').hidden = !state.installed;
   $('enrol').disabled = Boolean(state.missing);
   $('forget-voice').hidden = !state.enrolled;
-  $('google').textContent = state.google ? 'Disconnect Google' : 'Connect Google';
-  $('google').onclick = () => run('google', !state.google);
+  $('google-connect').textContent = state.google ? 'Disconnect Google' : 'Connect Google';
+  $('google-connect').onclick = () => run('google', !state.google);
   fill('skills', state.skills.map(({ example, pattern, uses }) => item(example, `used ${uses}×`, () => run('forget-skill', pattern))), 'Nothing yet. Ask her to do something new and she will learn it.');
   fill('facts', state.facts.map((fact) => item(fact, '', () => run('forget-fact', fact))), 'Nothing yet.');
   fill('log', state.log.map(({ at, summary, detail, outcome }) => item(`${summary}${detail ? `: ${detail.slice(0, 160)}` : ''}`, `${new Date(at).toLocaleString()} · ${outcome}`)), 'Nothing yet.');
