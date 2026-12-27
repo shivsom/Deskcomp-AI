@@ -241,6 +241,12 @@ export class Avatar {
     return { line: (view.top - edge) / tall, top: (view.crown - edge) / tall };
   }
 
+  /** How far down the window her head is, 0 to 1. */
+  headLine() {
+    const { top, bottom } = this.view(this.seat, this.shot);
+    return (top - (this.headHeight ?? HEAD)) / (top - bottom);
+  }
+
   /** Remembers what the clip gave a joint, to put it back before the next frame. */
   keep(bone, node) {
     if (!this.saved.has(bone)) this.saved.set(bone, { node, turn: node.quaternion.clone() });

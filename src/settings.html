@@ -7,113 +7,151 @@
     <link rel="stylesheet" href="./settings.css" />
   </head>
   <body>
+    <nav aria-label="Settings">
+      <strong>Cai Lin</strong>
+      <a href="#general">General</a>
+      <a href="#mind">AI model</a>
+      <a href="#usage">Usage and tokens</a>
+      <a href="#voice">Voice and hearing</a>
+      <a href="#looks">Looks and moves</a>
+      <a href="#google">Gmail and Calendar</a>
+      <a href="#memory">Memory and history</a>
+      <a href="#system">What is running</a>
+    </nav>
     <main>
-      <h1>Cai Lin</h1>
-
-      <section>
-        <h2>Her mind</h2>
-        <p class="hint">One of these is enough. If the first cannot answer, the next one takes over.</p>
-        <label>Ask first <select data-setting="provider"><option value="claude">Claude</option><option value="openai">GPT</option><option value="openrouter">OpenRouter</option><option value="local">Local model</option></select></label>
-        <label>Claude API key <input type="password" data-secret="claudeKey" /></label>
-        <label class="check"><input type="checkbox" data-setting="claudeSignIn" /> Use my <code>ant auth login</code> sign-in when there is no key</label>
-        <label>Claude for chatting <select data-setting="claudeChat"><option value="claude-haiku-5-5">Haiku 5.5, cheapest</option><option value="claude-sonnet-5-6">Sonnet 5.6, balanced</option><option value="claude-opus-5-6">Opus 5.6, best</option></select></label>
-        <label>Claude for hard work <select data-setting="claudeStrong"><option value="claude-sonnet-5-6">Sonnet 5.6</option><option value="claude-opus-5-6">Opus 5.6</option></select></label>
-        <label>OpenAI API key <input type="password" data-secret="openaiKey" /></label>
-        <label>GPT model <input data-setting="openaiModel" /></label>
-        <label>OpenRouter API key <input type="password" data-secret="openrouterKey" /></label>
-        <label>OpenRouter model <input data-setting="openrouterModel" list="openrouter" /></label>
-        <datalist id="openrouter"><option value="openrouter/free">Any free model</option></datalist>
-        <p class="hint">Keys start free at openrouter.ai. <code>openrouter/free</code> picks a free model for each message, and any model name from their site works too. Free use is limited to 50 messages a day until you have bought 10 credits, and one task can use several.</p>
-        <label>Local model name <input data-setting="localModel" list="local-models" placeholder="for example qwen3:4b, from Ollama" /></label>
-        <datalist id="local-models"></datalist>
-        <label>Local server <input data-setting="localUrl" /></label>
-        <p id="local-found" class="hint" role="status"></p>
-        <p class="hint">Any model you have pulled in Ollama or LM Studio works. Doing things on the computer needs one that supports tools. In Ollama, set the context length to at least 16k, or she forgets her instructions.</p>
-        <label>Claude spending limit per day, in dollars (0 is no limit) <input type="number" min="0" step="0.25" data-setting="dailyLimit" /></label>
-        <p class="hint">Spent on Claude today: <b id="spent"></b></p>
+      <section id="general" aria-labelledby="general-title" hidden>
+        <h1 id="general-title">General</h1>
+        <label>Your name <input data-setting="name" /></label>
+        <h2>When she appears</h2>
+        <label class="check"><input type="checkbox" data-setting="onCall" /> Only appear when I call her or open the app</label>
+        <label id="leave">Leave this many seconds after she is done <input type="number" min="1" max="3600" step="1" data-setting="leaveAfter" /></label>
+        <label class="check"><input type="checkbox" data-setting="edgeHide" /> Hide when I drag her off the edge of the screen</label>
+        <label>Hide on battery after this many quiet minutes (0 is never) <input type="number" min="0" step="1" data-setting="batteryHide" /></label>
+        <p class="hint">While she is hidden she uses very little power and only listens for "Cai Lin". Ctrl+Alt+C and her icon near the clock also bring her back.</p>
+        <h2>Starting</h2>
+        <label class="check"><input type="checkbox" data-setting="startWithWindows" /> Start when I sign in to Windows</label>
+        <label class="check"><input type="checkbox" data-setting="wakeWithWindows" /> Come back when the laptop wakes up or I unlock it</label>
+        <h2>Games</h2>
+        <label>FPS overlay shortcut <input data-setting="fpsKeys" list="fps" /></label>
+        <datalist id="fps"><option value="alt+r">NVIDIA</option><option value="ctrl+shift+o">AMD</option></datalist>
+        <p class="hint">NVIDIA uses alt+r and AMD uses ctrl+shift+o. For Steam or RivaTuner, type the shortcut you set there.</p>
+        <label class="check"><input type="checkbox" data-setting="autoGaming" /> Switch to gaming mode when a full-screen game starts</label>
+        <h2>Closing</h2>
+        <div class="row"><button id="quit">Close Cai Lin completely</button><button id="uninstall" class="quiet">Uninstall</button></div>
+        <p class="hint">Closed completely, she cannot hear you. Start her again from the Start menu.</p>
       </section>
 
-      <section>
-        <h2>Her voice and hearing</h2>
+      <section id="mind" aria-labelledby="mind-title" hidden>
+        <h1 id="mind-title">AI model</h1>
+        <label>Ask first <select data-setting="provider"><option value="claude">Claude</option><option value="openai">GPT</option><option value="openrouter">OpenRouter</option><option value="local">Local model</option></select></label>
+        <p class="hint">One of these is enough. If the first cannot answer, the next one takes over.</p>
+          <details data-provider="claude">
+            <summary>Claude <small id="claude-ready"></small></summary>
+            <label>Claude API key <input type="password" data-secret="claudeKey" /></label>
+            <label class="check"><input type="checkbox" data-setting="claudeSignIn" /> Use my <code>ant auth login</code> sign-in when there is no key</label>
+            <label>Claude for chatting <select data-setting="claudeChat"><option value="claude-haiku-5-5">Haiku 5.5, cheapest</option><option value="claude-sonnet-5-6">Sonnet 5.6, balanced</option><option value="claude-opus-5-6">Opus 5.6, best</option></select></label>
+            <label>Claude for hard work <select data-setting="claudeStrong"><option value="claude-sonnet-5-6">Sonnet 5.6</option><option value="claude-opus-5-6">Opus 5.6</option></select></label>
+          </details>
+          <details data-provider="openai">
+            <summary>GPT <small id="openai-ready"></small></summary>
+            <label>OpenAI API key <input type="password" data-secret="openaiKey" /></label>
+            <label>GPT model <input data-setting="openaiModel" /></label>
+          </details>
+          <details data-provider="openrouter">
+            <summary>OpenRouter <small id="openrouter-ready"></small></summary>
+            <label>OpenRouter API key <input type="password" data-secret="openrouterKey" /></label>
+            <label>OpenRouter model <input data-setting="openrouterModel" list="openrouter" /></label>
+            <datalist id="openrouter"><option value="openrouter/free">Any free model</option></datalist>
+            <p class="hint">Keys start free at openrouter.ai. <code>openrouter/free</code> picks a free model for each message, and any model name from their site works too. Free use is limited to 50 messages a day until you have bought 10 credits, and one task can use several.</p>
+          </details>
+          <details data-provider="local">
+            <summary>Local model <small id="local-ready"></small></summary>
+            <label>Local model name <input data-setting="localModel" list="local-models" placeholder="for example qwen3:4b, from Ollama" /></label>
+            <datalist id="local-models"></datalist>
+            <label>Local server <input data-setting="localUrl" /></label>
+            <p id="local-found" class="hint" role="status"></p>
+            <p class="hint">Any model you have pulled in Ollama or LM Studio works. Doing things on the computer needs one that supports tools. In Ollama, set the context length to at least 16k, or she forgets her instructions.</p>
+          </details>
+      </section>
+
+      <section id="usage" aria-labelledby="usage-title" hidden>
+        <h1 id="usage-title">Usage and tokens</h1>
+        <div class="row" id="period" role="group" aria-label="Period"><button data-days="1">Today</button><button data-days="7">7 days</button><button data-days="30">30 days</button></div>
+        <dl id="totals">
+          <div><dt>Tokens</dt><dd id="tokens"></dd></div>
+          <div><dt>AI requests</dt><dd id="requests"></dd></div>
+          <div><dt>Cost</dt><dd id="cost"></dd></div>
+        </dl>
+        <table>
+          <thead><tr><th>Model</th><th>Requests</th><th>Read</th><th>Written</th><th>Cost</th></tr></thead>
+          <tbody id="models"></tbody>
+        </table>
+        <p class="hint">Read is everything sent to the model, which includes her instructions and the chat so far. One request of yours can take several AI requests. Learned shortcuts use none. Replies you stop halfway are not counted.</p>
+        <h2>Claude limit</h2>
+        <label>Claude spending limit per day, in dollars (0 is no limit) <input type="number" min="0" step="0.25" data-setting="dailyLimit" /></label>
+        <progress id="limit" max="1" value="0" aria-label="Part of today's Claude limit used"></progress>
+        <p id="limit-text" class="hint"></p>
+      </section>
+
+      <section id="voice" aria-labelledby="voice-title" hidden>
+        <h1 id="voice-title">Voice and hearing</h1>
         <div id="voice-missing">
           <p>Speech runs on your computer, so it needs a one-time download of <b id="missing"></b>.</p>
           <button id="install">Install voice</button>
           <progress id="progress" max="100" value="0" hidden></progress>
           <p id="progress-text" role="status"></p>
         </div>
+        <h2>Hearing</h2>
         <label class="check"><input type="checkbox" data-setting="mic" /> Listen for "Cai Lin"</label>
-        <label>Voice <select data-setting="voice"><option value="natural">Natural</option><option value="light">Light, for slower laptops</option></select></label>
-        <label>Speaking speed <input type="range" min="0.7" max="1.3" step="0.05" data-setting="speed" /></label>
         <label>How easily her name wakes her <input type="range" min="0" max="1" step="0.1" data-setting="sensitivity" /></label>
         <p id="named"></p>
         <div class="row"><button id="teach-name">Teach her how I say her name</button><button id="forget-name" class="quiet">Forget it</button></div>
+        <h2>Your voice</h2>
         <p id="enrolled"></p>
         <div class="row"><button id="enrol">Teach her my voice</button><button id="forget-voice" class="quiet">Forget my voice</button></div>
+        <h2>Her voice</h2>
+        <label>Voice <select data-setting="voice"><option value="natural">Natural</option><option value="light">Light, for slower laptops</option></select></label>
+        <label>Speaking speed <input type="range" min="0.7" max="1.3" step="0.05" data-setting="speed" /></label>
       </section>
 
-      <section>
-        <h2>Her looks</h2>
-        <label>Your name <input data-setting="name" /></label>
+      <section id="looks" aria-labelledby="looks-title" hidden>
+        <h1 id="looks-title">Looks and moves</h1>
         <label>Size <input type="range" min="0.6" max="1.6" step="0.1" data-setting="scale" /></label>
         <label>Movement of hair, clothes and body <input type="range" min="0" max="2" step="0.1" data-setting="motion" /></label>
         <label>Your own .vrm or .glb model <input data-setting="avatarFile" placeholder="Full path, or empty for the built-in Cai Lin" /></label>
         <p class="hint">A .glb needs a human skeleton to pose. Without one she can only sway, lean and turn her head.</p>
+        <h2>By herself</h2>
         <label class="check"><input type="checkbox" data-setting="idlePoses" /> Pose by herself when nothing is happening</label>
         <label class="check"><input type="checkbox" data-setting="perch" /> Sit on the window in front, or on the taskbar, when nothing is happening</label>
         <label class="check"><input type="checkbox" data-setting="dance" /> Dance to the music this computer plays</label>
         <p class="hint">You can also drop her on the top edge of a window, or say "sit down" and "stand up". The music is only measured for its beat, never recorded.</p>
       </section>
 
-      <section>
-        <h2>Games</h2>
-        <label>FPS overlay shortcut <input data-setting="fpsKeys" list="fps" /></label>
-        <datalist id="fps"><option value="alt+r">NVIDIA</option><option value="ctrl+shift+o">AMD</option></datalist>
-        <p class="hint">NVIDIA uses alt+r and AMD uses ctrl+shift+o. For Steam or RivaTuner, type the shortcut you set there.</p>
-        <label class="check"><input type="checkbox" data-setting="autoGaming" /> Switch to gaming mode when a full-screen game starts</label>
-      </section>
-
-      <section>
-        <h2>Coming and going</h2>
-        <p class="hint">While she is hidden she uses very little power and only listens for "Cai Lin". Ctrl+Alt+C and her icon near the clock also bring her back.</p>
-        <label class="check"><input type="checkbox" data-setting="onCall" /> Only appear when I call her or open the app</label>
-        <label id="leave">Leave this many seconds after she is done <input type="number" min="1" max="3600" step="1" data-setting="leaveAfter" /></label>
-        <label class="check"><input type="checkbox" data-setting="edgeHide" /> Hide when I drag her off the edge of the screen</label>
-        <label>Hide on battery after this many quiet minutes (0 is never) <input type="number" min="0" step="1" data-setting="batteryHide" /></label>
-        <label class="check"><input type="checkbox" data-setting="startWithWindows" /> Start when I sign in to Windows</label>
-        <label class="check"><input type="checkbox" data-setting="wakeWithWindows" /> Come back when the laptop wakes up or I unlock it</label>
-        <div class="row"><button id="quit">Close Cai Lin completely</button><button id="uninstall" class="quiet">Uninstall</button></div>
-        <p class="hint">Closed completely, she cannot hear you. Start her again from the Start menu.</p>
-      </section>
-
-      <section>
-        <h2>Gmail and Calendar</h2>
+      <section id="google" aria-labelledby="google-title" hidden>
+        <h1 id="google-title">Gmail and Calendar</h1>
         <p class="hint">Create a "Desktop app" OAuth client in Google Cloud and paste its details. The guide in the README has the steps. She can read, and asks before every send or change.</p>
         <label>Client ID <input data-secret="googleId" type="password" /></label>
         <label>Client secret <input data-secret="googleSecret" type="password" /></label>
         <div class="row"><button id="google"></button></div>
       </section>
 
-      <section>
-        <h2>What is running</h2>
+      <section id="memory" aria-labelledby="memory-title" hidden>
+        <h1 id="memory-title">Memory and history</h1>
+        <h2>What she remembers about you</h2>
+        <ul id="facts"></ul>
+        <h2>Shortcuts she has learned</h2>
+        <p class="hint">Requests like these run without using any AI credit.</p>
+        <ul id="skills"></ul>
+        <h2>Everything she did</h2>
+        <ul id="log"></ul>
+      </section>
+
+      <section id="system" aria-labelledby="system-title" hidden>
+        <h1 id="system-title">What is running</h1>
         <p class="hint">Task Manager gives every part of an app the same name. This is what each one does.</p>
         <ul id="processes"></ul>
       </section>
 
-      <section>
-        <h2>Shortcuts she has learned</h2>
-        <p class="hint">Requests like these run without using any AI credit.</p>
-        <ul id="skills"></ul>
-      </section>
-
-      <section>
-        <h2>What she remembers about you</h2>
-        <ul id="facts"></ul>
-      </section>
-
-      <section>
-        <h2>Everything she did</h2>
-        <ul id="log"></ul>
-      </section>
       <p id="error" role="alert" hidden></p>
     </main>
     <script type="module" src="./settings.js"></script>

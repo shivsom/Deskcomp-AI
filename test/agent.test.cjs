@@ -8,7 +8,7 @@ const { Skills, tidy } = require('../core/skills.cjs');
 const { afterName, nameKey } = require('../core/name.cjs');
 const { Emotion } = require('../core/emotion.cjs');
 const { compare, DECK } = require('../core/mandarin.cjs');
-const { toOpenAI, isHard, OpenAICompatible } = require('../core/llm.cjs');
+const { toOpenAI, isHard, OpenAICompatible, costOf } = require('../core/llm.cjs');
 
 test('a reply becomes cue, bubble text and sentences', async () => {
   const w = world({ replies: [{ text: '~face=smug joy=8 trust=7 do=pose~\nThere you are, darling. I was *starting* to plot your return.' }] });
@@ -98,7 +98,7 @@ test('a second provider takes over only when the first never started', async () 
   const w = world();
   const used = [];
   const make = (name, send) => ({ name, model: name, make: () => ({ name, send: async (r) => (used.push(name), send(r)) }) });
-  const ok = async (r) => (r.onText('I am here now.'), { content: [], calls: [], stop: 'end_turn', cost: 0 });
+  const ok = async (r) => (r.onText('I am here now.'), { content: [], calls: [], stop: 'end_turn' });
   w.agent.routes = () => [make('claude', async () => { throw new Error('fetch failed'); }), make('openai', ok)];
   await w.agent.turn({ text: 'hi' });
   assert.deepEqual(used, ['claude', 'openai']);
@@ -119,7 +119,7 @@ test('the daily limit stops cloud use', async () => {
 test('a new request silences the old one', async () => {
   const w = world();
   let release;
-  const slow = { name: 'claude', send: (r) => new Promise((resolve) => { release = () => { r.onText('Too late now.'); resolve({ content: [], calls: [['x']], stop: 'end_turn', cost: 0 }); }; }) };
+  const slow = { name: 'claude', send: (r) => new Promise((resolve) => { release = () => { r.onText('Too late now.'); resolve({ content: [], calls: [['x']], stop: 'end_turn' }); }; }) };
   w.agent.routes = () => [{ name: 'claude', make: () => slow }];
   const first = w.agent.turn({ text: 'tell me a story' });
   await w.agent.turn({ text: 'mute' });
@@ -324,4 +324,38 @@ test('music is told apart by its beat, and speech is not music', async () => {
   const talk = Array.from({ length: HZ * 8 }, (_, i) => ({ loud: Math.sin(i / 23) + Math.sin(i / 7.3) > 0.2 ? random() : 0, rise: random() * random(), flat: 0.2 }));
   assert.equal(feel(talk).style, '');
   assert.equal(feel(Array(320).fill({ loud: 0, rise: 0, flat: 1 })).style, '');
+});
+
+test('usage is counted by model and day, and old days are dropped', async (t) => {
+  const { Usage } = require('../core/usage.cjs');
+  const w = world({ replies: [{ text: 'Hello.' }, { text: 'Again.' }] });
+  await w.agent.turn({ text: 'tell me a story' });
+  await w.agent.turn({ text: 'tell me another story' });
+  assert.deepEqual(w.usage.over(1), [{ provider: 'claude', model: 'test', requests: 2, input: 200, cached: 0, output: 20, usd: 0.02 }]);
+  assert.equal(w.usage.claudeToday(), 0.02);
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 3 * 86_400_000 });
+  const later = new Usage(w.store);
+  later.add('local', 'qwen3:4b', undefined);
+  assert.equal(later.claudeToday(), 0);
+  assert.deepEqual(later.over(1), [{ provider: 'local', model: 'qwen3:4b', requests: 1 }]);
+  assert.equal(later.over(7).length, 2);
+  t.mock.timers.setTime(Date.now() + 100 * 86_400_000);
+  later.add('local', 'qwen3:4b', { input: 5, output: 1, usd: 0 });
+  assert.equal(Object.keys(later.days).length, 1);
+});
+
+test('models report their tokens and what they charged', async (t) => {
+  const usage = { prompt_tokens: 50, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 20 }, cost: 0.004 };
+  const bodies = [];
+  t.mock.method(globalThis, 'fetch', async (_url, { body }) => {
+    bodies.push(JSON.parse(body));
+    return new Response([{ choices: [{ delta: { content: 'Hi' } }] }, { choices: [], usage }].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
+  });
+  const used = async (name) => (await new OpenAICompatible({ name, baseUrl: 'http://x/v1' }).send({ system: '', messages: [], tools: [], model: 'm' })).used;
+  assert.deepEqual(await used('openrouter'), { input: 50, cached: 20, output: 7, usd: 0.004 });
+  assert.deepEqual(await used('openai'), { input: 50, cached: 20, output: 7 });
+  assert.equal((await used('local')).usd, 0);
+  assert.equal(bodies[0].stream_options.include_usage, true);
+  assert.equal(costOf('claude-sonnet-5-6', { input_tokens: 0, output_tokens: 0, server_tool_use: { web_search_requests: 3 } }), 0.03);
 });

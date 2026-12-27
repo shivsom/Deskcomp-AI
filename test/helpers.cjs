@@ -7,6 +7,7 @@ const { createTools } = require('../core/tools.cjs');
 const { Skills } = require('../core/skills.cjs');
 const { Reminders, Memory } = require('../core/reminders.cjs');
 const { MandarinPractice } = require('../core/mandarin.cjs');
+const { Usage } = require('../core/usage.cjs');
 const { Agent } = require('../core/agent.cjs');
 
 const homes = [];
@@ -58,16 +59,17 @@ function world({ replies = [], approve = () => true, settings = {}, google } = {
       const { text = '', calls = [], ...rest } = next;
       for (const piece of text.match(/[\s\S]{1,5}/g) ?? []) request.onText(piece);
       const list = calls.map(([name, input], i) => ({ id: `t${sent.length}_${i}`, name, input }));
-      return { content: [{ type: 'text', text }, ...list.map((call) => ({ type: 'tool_use', ...call }))], calls: list, stop: list.length ? 'tool_use' : 'end_turn', readOutside: false, cost: 0.01, ...rest };
+      return { content: [{ type: 'text', text }, ...list.map((call) => ({ type: 'tool_use', ...call }))], calls: list, stop: list.length ? 'tool_use' : 'end_turn', readOutside: false, used: { input: 100, cached: 0, output: 10, usd: 0.01 }, ...rest };
     },
   };
+  const usage = new Usage(store);
   const agent = new Agent({
-    persona: 'You are Cai Lin.', settings: () => config, tools, gate, skills, memory, mandarin, store,
+    persona: 'You are Cai Lin.', settings: () => config, tools, gate, skills, memory, mandarin, store, usage,
     onEvent: (event) => events.push(event),
     routes: () => [{ name: 'claude', model: 'test', make: () => provider }],
   });
   const spoken = () => events.filter((event) => event.type === 'sentence').map((event) => event.text);
-  return { home, places, did, store, gate, asked, tools, skills, memory, mandarin, agent, events, sent, spoken, config };
+  return { home, places, did, store, gate, asked, tools, skills, memory, mandarin, usage, agent, events, sent, spoken, config };
 }
 
 module.exports = { world };

@@ -5,7 +5,9 @@ export class Sound {
     this.onQuiet = onQuiet;
     this.playing = new Set();
     this.epoch = 0;
-    this.level = 0;
+    this.micLevel = 0;
+    this.micPeak = 0;
+    this.micNoise = 1;
   }
 
   connect(port) {
@@ -77,6 +79,12 @@ export class Sound {
     return Math.min(1, Math.max(0, power * 7 - 0.04));
   }
 
+  /** How loud the microphone is right now, 0 to 1, whatever its volume setting. */
+  heard() {
+    // Ears count loudness in steps of ten, so a normal voice after a shout still shows.
+    return this.micLevel > this.micNoise ? Math.log(this.micLevel / this.micNoise) / Math.log(this.micPeak / this.micNoise) : 0;
+  }
+
   chime() {
     const out = this.speaker();
     const tone = out.createOscillator();
@@ -96,6 +104,7 @@ export class Sound {
       this.mic.stream.getTracks().forEach((track) => track.stop());
       await this.mic.context.close();
       this.mic = null;
+      this.micLevel = 0;
       return;
     }
     // Echo cancelling keeps her from hearing herself through the speakers.
@@ -103,7 +112,13 @@ export class Sound {
     const context = new AudioContext({ sampleRate: 16000 });
     await context.audioWorklet.addModule('mic-worklet.js');
     const node = new AudioWorkletNode(context, 'mic', { numberOfOutputs: 0 });
-    node.port.onmessage = ({ data }) => this.port?.postMessage(data);
+    node.port.onmessage = ({ data }) => {
+      this.port?.postMessage(data);
+      this.micLevel = Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
+      // The room's own noise is the bottom of the scale, and the loudest recent sound the top.
+      this.micNoise = Math.min(this.micLevel, this.micNoise * 1.02 + 1e-5);
+      this.micPeak = Math.max(this.micLevel, this.micPeak * 0.99, this.micNoise * 5, 0.003);
+    };
     context.createMediaStreamSource(stream).connect(node);
     this.mic = { stream, context };
   }

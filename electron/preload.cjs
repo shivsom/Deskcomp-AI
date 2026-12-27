@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-const CHANNELS = ['ready', 'say', 'stop', 'talk', 'quiet', 'approve', 'photo', 'settings', 'solid', 'drag', 'state', 'save', 'install-voice', 'enrol', 'forget-voice', 'google', 'forget-skill', 'forget-fact', 'touch', 'seats', 'music', 'quit', 'uninstall', 'processes', 'local-models', 'teach-name', 'forget-name'];
+const CHANNELS = ['ready', 'say', 'stop', 'talk', 'quiet', 'approve', 'photo', 'settings', 'solid', 'drag', 'state', 'save', 'install-voice', 'enrol', 'forget-voice', 'google', 'forget-skill', 'forget-fact', 'touch', 'seats', 'music', 'quit', 'uninstall', 'processes', 'usage', 'local-models', 'teach-name', 'forget-name'];
 
 contextBridge.exposeInMainWorld('deskcom', {
   call: (channel, ...args) => (CHANNELS.includes(channel) ? ipcRenderer.invoke(channel, ...args) : Promise.reject(new Error('Unknown call'))),

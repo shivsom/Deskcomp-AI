@@ -7,12 +7,17 @@
     <link rel="stylesheet" href="./overlay.css" />
   </head>
   <body>
+    <div id="aura"></div>
     <canvas id="stage"></canvas>
     <div id="speech">
       <section id="bubble" hidden>
         <p id="you" hidden></p>
         <p id="words"></p>
         <p id="status" hidden></p>
+      </section>
+      <section id="ears" role="status" hidden>
+        <span id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span id="heard"></span>
       </section>
       <section id="approve" role="alertdialog" aria-labelledby="ask" hidden>
         <p id="ask"></p>

@@ -77,6 +77,12 @@ export const POSES = {
     bones: both({ UpperArm: [0, -10, -46], LowerArm: [0, -30, 70] }),
     lift: (t) => Math.abs(Math.sin(t * 7)) * 0.09 * Math.max(0, 1 - t),
   },
+  // A hand behind her ear, for as long as she listens.
+  listen: {
+    hold: Infinity,
+    bones: { rightUpperArm: [0, 24, 4], rightLowerArm: [0, 42, -138], ...curl('right', 12), leftUpperArm: [0, 12, -48], leftLowerArm: [0, 25, -98], ...curl('left', 35), spine: [5, 0, 0] },
+    live: (t) => ({ head: [4, 6, 9 + wave(t, 0.3, 2)] }),
+  },
   // While he drags her around.
   held: {
     hold: Infinity,

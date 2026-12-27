@@ -15,6 +15,7 @@ const { Touch } = require('../core/touch.cjs');
 const { offScreen } = require('../core/edge.cjs');
 const { onWindow, droppedOn } = require('../core/perch.cjs');
 const { findLocal } = require('../core/local.cjs');
+const { Usage } = require('../core/usage.cjs');
 const { Settings } = require('./settings.cjs');
 const { missingModels } = require('./models.cjs');
 const windows = require('./windows.cjs');
@@ -40,6 +41,8 @@ let tools;
 let google;
 let skills;
 let memory;
+let usage;
+let quitting = false;
 let reminders;
 let voice = null;
 let gaming = { on: false, auto: false };
@@ -114,12 +117,20 @@ function createOverlay() {
   overlay.setIgnoreMouseEvents(true, { forward: true });
   lockDown(overlay);
   overlay.loadURL('app://ui/index.html');
+  // Alt+F4 sends her away. Really closed, her window would be gone until a restart.
+  overlay.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    goAway();
+  });
+  overlay.on('session-end', () => (quitting = true));
+  overlay.on('closed', () => (overlay = null));
   overlay.once('ready-to-show', () => !away && overlay.showInactive());
 }
 
 function openSettings() {
   if (settingsWindow) return settingsWindow.focus();
-  settingsWindow = new BrowserWindow({ width: 720, height: 780, title: 'Cai Lin settings', backgroundColor: '#15101d', autoHideMenuBar: true, webPreferences: preferences() });
+  settingsWindow = new BrowserWindow({ width: 900, height: 700, minWidth: 560, minHeight: 420, title: 'Cai Lin settings', backgroundColor: '#15101d', autoHideMenuBar: true, webPreferences: preferences() });
   lockDown(settingsWindow);
   settingsWindow.loadURL('app://ui/settings.html');
   settingsWindow.on('closed', () => (settingsWindow = null));
@@ -381,8 +392,7 @@ function onVoice(message) {
   } else if (message.type === 'called') {
     comeBack();
     if (perched?.scale < READABLE) standUp();
-    toOverlay({ type: 'voice', state: 'wake' });
-    toOverlay({ type: 'cue', face: 'happy', move: 'wave' });
+    toOverlay({ type: 'voice', state: 'called' });
     toOverlay({ type: 'chime' });
   } else if (message.type === 'heard') {
     toOverlay({ type: 'you', text: message.text });
@@ -390,7 +400,7 @@ function onVoice(message) {
   } else if (message.type === 'enrolled') store.write('voiceprint.json', message.voiceprint);
   else if (message.type === 'named') store.write('name.json', message.names);
   else if (message.type === 'error') store.log({ tool: 'voice', summary: 'Error', outcome: message.message });
-  if (!away && ['wake', 'listening', 'resting', 'ready', 'heard'].includes(message.type)) toOverlay({ type: 'voice', state: message.type });
+  if (!away && ['wake', 'listening', 'hearing', 'resting', 'ready', 'heard', 'enrolled', 'named'].includes(message.type)) toOverlay({ type: 'voice', state: message.type, on: message.on, reason: message.reason });
   if (['enrolling', 'enrolled', 'naming', 'named', 'resting'].includes(message.type)) toSettings(message.type === 'enrolled' ? { type: 'enrolled' } : message);
 }
 
@@ -566,7 +576,6 @@ function settingsState() {
     names: store.read('name.json', []).length,
     installed: app.isPackaged && fs.existsSync(uninstaller()),
     log: store.recentLog(60),
-    spent: agent.spentToday(),
   };
 }
 
@@ -656,6 +665,7 @@ function connectPages() {
     app.quit();
   });
   handle('processes', 'settings', processes);
+  handle('usage', 'settings', (days) => ({ rows: usage.over(days), claudeToday: usage.claudeToday() }));
   handle('local-models', 'settings', () => findLocal(settings.values.localUrl));
   handle('teach-name', 'settings', () => {
     toVoice({ type: 'name' });
@@ -717,7 +727,8 @@ app.whenReady().then(() => {
   const own = store.file('persona.md');
   const persona = fs.readFileSync(fs.existsSync(own) ? own : path.join(__dirname, '../persona/cai-lin.md'), 'utf8');
   const gate = new Gate({ confirm: askApproval, log: (entry) => store.log(entry) });
-  agent = new Agent({ persona, settings: () => settings.all(), tools, gate, skills, memory, mandarin: new MandarinPractice(store), store, onEvent: onAgent });
+  usage = new Usage(store);
+  agent = new Agent({ persona, settings: () => settings.all(), tools, gate, skills, memory, mandarin: new MandarinPractice(store), store, usage, onEvent: onAgent });
 
   // Started by Windows, she waits to be called. Opened by hand, she shows herself.
   away = settings.values.onCall && process.argv.includes(AT_LOGIN);
@@ -739,6 +750,7 @@ app.whenReady().then(() => {
 
 app.on('second-instance', showChat);
 app.on('window-all-closed', () => {});
+app.on('before-quit', () => (quitting = true));
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   voice?.kill();

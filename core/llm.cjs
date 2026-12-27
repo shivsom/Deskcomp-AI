@@ -10,12 +10,19 @@ const PRICES = {
   'claude-sonnet-5-6': [2, 10, 0.1],
   'claude-haiku-5-5': [0.1, 0.5, 0.01],
 };
+const WEB_SEARCH = 0.01;
 
 function costOf(model, usage) {
   const price = PRICES[model];
   if (!price || !usage) return 0;
   const fresh = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) * 1.25;
-  return (fresh * price[0] + usage.output_tokens * price[1] + (usage.cache_read_input_tokens ?? 0) * price[2]) / 1e6;
+  const searches = (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH;
+  return searches + (fresh * price[0] + usage.output_tokens * price[1] + (usage.cache_read_input_tokens ?? 0) * price[2]) / 1e6;
+}
+
+function claudeUsage(model, usage) {
+  const cached = usage.cache_read_input_tokens ?? 0;
+  return { input: usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + cached, cached, output: usage.output_tokens, usd: costOf(model, usage) };
 }
 
 class Claude {
@@ -53,12 +60,18 @@ class Claude {
       stop: message.stop_reason,
       // Search results and fetched pages are outside text like any other.
       readOutside: message.content.some((block) => /^web_(search|fetch)_tool_result$/.test(block.type)),
-      cost: costOf(model, message.usage),
+      used: claudeUsage(model, message.usage),
     };
   }
 }
 
 const NO_TOOLS = '\n\nYou have no tools right now, so you can only talk. If he asks you to do something on the computer, say that this model cannot, and that he can pick one that supports tools.';
+
+/** Local models cost nothing. OpenRouter says what it charged, and OpenAI does not. */
+function openAIUsage(name, { prompt_tokens: input = 0, completion_tokens: output = 0, prompt_tokens_details: details, cost }) {
+  const usd = name === 'local' ? 0 : name === 'openrouter' ? cost : undefined;
+  return { input, cached: details?.cached_tokens ?? 0, output, ...(typeof usd === 'number' ? { usd } : {}) };
+}
 
 /** GPT, OpenRouter, or a local server that speaks the same protocol (Ollama, LM Studio). */
 class OpenAICompatible {
@@ -91,6 +104,7 @@ class OpenAICompatible {
       body: JSON.stringify({
         model,
         stream: true,
+        stream_options: { include_usage: true },
         messages: [{ role: 'system', content: system }, ...messages.flatMap(toOpenAI)],
         ...(tools.length ? { tools: tools.map(({ name, description, input_schema }) => ({ type: 'function', function: { name, description, parameters: input_schema } })) } : {}),
       }),
@@ -105,6 +119,7 @@ class OpenAICompatible {
     }
     let text = '';
     let stop = '';
+    let used;
     const calls = [];
     const show = withoutThoughts((words) => {
       text += words;
@@ -112,6 +127,7 @@ class OpenAICompatible {
     });
     for await (const event of serverEvents(response.body)) {
       if (event.error) throw new Error(event.error.message ?? 'The model stopped with an error.');
+      if (event.usage) used = openAIUsage(this.name, event.usage);
       const choice = event.choices?.[0];
       if (!choice) continue;
       stop = choice.finish_reason ?? stop;
@@ -131,7 +147,7 @@ class OpenAICompatible {
       ...(text ? [{ type: 'text', text }] : []),
       ...parsed.map((call) => ({ type: 'tool_use', ...call, input: call.input ?? {} })),
     ];
-    return { content, calls: parsed, stop, readOutside: false, cost: 0 };
+    return { content, calls: parsed, stop, readOutside: false, used, model };
   }
 }
 

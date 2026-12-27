@@ -5,7 +5,7 @@ her name, talks in English and Mandarin, and does things on the computer.
 
 ## Set up
 
-1. Run `Cai-Lin-Setup-0.3.1.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
+1. Run `Cai-Lin-Setup-0.4.0.exe`, or unzip the zip and run `Cai Lin.exe`. The app is not
    signed, so Windows SmartScreen warns about it: choose *More info*, then *Run anyway*.
 2. Right-click her to open settings, and give her a mind. One is enough:
    - **Claude:** run `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) and tick the sign-in box, or paste an API key.
@@ -23,6 +23,8 @@ Claude for the day at the limit in settings, $1 by default.
 | To | Do |
 |---|---|
 | Talk | Say "Cai Lin" and the request, in one breath or two |
+| Know she hears you | She glows, puts a hand behind her ear and shows bars that move with your voice. No glow means she is not listening for a request |
+| See AI use | Settings, *Usage and tokens*: tokens, requests and cost for each model |
 | Type | Double-click her, or Ctrl+Alt+C |
 | Move her | Drag her |
 | Have her sit | Say "sit down", or drop her on the top edge of a window. She rides along when it moves, and kneels on the taskbar when it is minimised. "Stand up" ends it |
@@ -96,6 +98,11 @@ npm run dist:win   # Windows installer and zip, in release/
 | `persona/` | Who Cai Lin is |
 
 `core/gate.cjs` decides what needs a yes. Every new tool goes through it.
+
+## Planned
+
+- Changing avatar and voice together, so that each avatar has a voice of its own.
+- Making your own actions: name one, choose its steps, and run it by voice.
 
 ## Not there yet
 

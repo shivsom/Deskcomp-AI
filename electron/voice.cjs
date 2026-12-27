@@ -147,7 +147,9 @@ class Voice {
     let at = 0;
     for (; at + VAD_WINDOW <= this.pending.length; at += VAD_WINDOW) this.vad.acceptWaveform(this.pending.slice(at, at + VAD_WINDOW));
     this.pending = this.pending.slice(at);
-    if (this.vad.isDetected()) this.deadline = Infinity;
+    const hearing = this.vad.isDetected();
+    if (hearing) this.deadline = Infinity;
+    if (hearing !== this.hearing) this.post({ type: 'hearing', on: (this.hearing = hearing) });
     if (!this.vad.isEmpty()) {
       const { samples: speech } = this.vad.front(false);
       this.vad.reset();
@@ -211,6 +213,7 @@ class Voice {
     this.state = 'listening';
     this.woken = false;
     this.known = false;
+    this.hearing = false;
     this.opening = null;
     this.ears.reset();
     this.vad.reset();

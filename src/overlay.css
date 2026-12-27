@@ -15,6 +15,20 @@ html, body { height: 100%; overflow: hidden; background: transparent; user-selec
 #stage { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 #stage:active { cursor: grabbing; }
 
+/* A glow behind her while she listens. --loud is how loud the microphone is, 0 to 1. */
+#aura { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
+#aura::before, #aura::after { content: ''; position: absolute; left: 50%; top: calc(var(--head, 17%) + 8%); width: 62%; aspect-ratio: 1; border-radius: 50%; translate: -50% -50%; }
+#aura::before { background: radial-gradient(circle, rgb(217 172 88 / 0.6), rgb(140 84 214 / 0.38) 48%, transparent 70%); scale: calc(0.95 + var(--loud, 0) * 0.45); }
+#aura::after { border: 3px solid var(--gold); animation: ring 1.8s ease-out infinite; }
+.glowing #aura { opacity: 1; }
+@keyframes ring { from { scale: 0.6; opacity: 0.9; } to { scale: 1.24; opacity: 0; } }
+
+#ears { align-self: center; display: flex; align-items: center; gap: 12px; padding: 9px 18px; background: rgb(21 16 29 / 0.93); border: 2px solid var(--gold); border-radius: 99px; font-weight: 600; }
+#wave { display: flex; align-items: center; gap: 4px; height: 24px; }
+#wave i { width: 4px; height: 100%; border-radius: 2px; background: var(--gold); scale: 1 0.16; }
+#ears.missed { border-color: var(--violet); font-weight: 400; }
+#ears.missed #wave { display: none; }
+
 /* Words sit over her legs so they never hide her face. */
 #speech {
   position: absolute;
@@ -63,4 +77,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 #talk.live { background: var(--gold); color: #221604; }
 svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 
-@media (prefers-reduced-motion: reduce) { #bar { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  #bar, #aura { transition: none; }
+  #aura::before { scale: 1; }
+  #aura::after { animation: none; }
+}

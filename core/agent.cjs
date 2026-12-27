@@ -32,7 +32,7 @@ const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 class Agent {
   /**
-   * @param {object} deps {persona, settings, tools, gate, skills, memory, mandarin, store, onEvent, routes?}
+   * @param {object} deps {persona, settings, tools, gate, skills, memory, mandarin, store, usage, onEvent, routes?}
    *   onEvent receives {type: 'text'|'sentence'|'cue'|'show'|'status'|'end', ...}
    */
   constructor(deps) {
@@ -135,7 +135,7 @@ class Agent {
     const past = stranger ? [] : this.history;
     let failure;
     for (const choice of routes) {
-      if (choice.name === 'claude' && settings.dailyLimit > 0 && this.spentToday() >= settings.dailyLimit) {
+      if (choice.name === 'claude' && settings.dailyLimit > 0 && this.usage.claudeToday() >= settings.dailyLimit) {
         failure = new Error('limit');
         continue;
       }
@@ -185,7 +185,7 @@ class Agent {
       });
       const text = reply.end();
       if (text) said.push(text);
-      this.spend(answer.cost);
+      this.usage.add(choice.name, answer.model ?? choice.model, answer.used);
       if (answer.readOutside) context.tainted = true;
       if (answer.stop === 'refusal') {
         if (!said.length) this.say('Not that one, darling. Ask me something else.', emit);
@@ -223,15 +223,6 @@ class Agent {
     // Trimmed in batches, so the start of the prompt stays the same for a while.
     if (this.history.length > TRIM_AT) this.history = this.history.slice(-KEEP);
     this.store.write('history.json', this.history);
-  }
-
-  spentToday() {
-    const { day, usd } = this.store.read('spend.json', {});
-    return day === new Date().toDateString() ? usd : 0;
-  }
-
-  spend(cost) {
-    if (cost) this.store.write('spend.json', { day: new Date().toDateString(), usd: this.spentToday() + cost });
   }
 
   fail(error, emit) {

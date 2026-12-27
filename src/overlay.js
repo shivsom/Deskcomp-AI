@@ -41,6 +41,57 @@ function status(text) {
   $('status').hidden = !text;
 }
 
+// ---------------------------------------------------------------- listening
+
+let listening = false;
+let called = false;
+let missing;
+let since = 0;
+let dimming;
+// Said in one breath, name and request arrive together. The glow stays long enough to be seen.
+const GLOW_MS = 1200;
+
+/** Shows that the microphone is being listened to, with how loud it really is. */
+function listen(on) {
+  clearTimeout(missing);
+  if (on && !listening) {
+    since = performance.now();
+    clearTimeout(dimming);
+    document.body.classList.add('glowing');
+    requestAnimationFrame(showLoudness);
+  } else if (!on && listening) {
+    dimming = setTimeout(() => document.body.classList.remove('glowing'), Math.max(0, GLOW_MS - (performance.now() - since)));
+  }
+  if (!on && avatar.struck?.name === 'listen') avatar.strike(null);
+  listening = on;
+  if (on) avatar.setFace('happy');
+  $('talk').classList.toggle('live', on);
+  $('ears').classList.remove('missed');
+  $('ears').hidden = !on;
+  $('heard').textContent = 'Listening';
+}
+
+let loud = 0;
+function showLoudness(now) {
+  if (!listening) return;
+  loud += (sound.heard() - loud) * 0.3;
+  $('aura').style.setProperty('--loud', loud.toFixed(3));
+  $('aura').style.setProperty('--head', `${(avatar.headLine() * 100).toFixed(1)}%`);
+  [...$('wave').children].forEach((bar, i) => {
+    const sway = 0.65 + 0.35 * Math.sin(now / 90 + i * 1.9);
+    bar.style.scale = `1 ${(0.16 + loud * 0.84 * sway).toFixed(3)}`;
+  });
+  requestAnimationFrame(showLoudness);
+}
+
+/** She was called, but no request followed. */
+function missed() {
+  $('heard').textContent = 'I heard nothing more. Call me again.';
+  $('ears').classList.add('missed');
+  $('ears').hidden = false;
+  missing = setTimeout(() => ($('ears').hidden = true), 3000);
+}
+
 async function applyLook(next) {
   const changed = next.avatar !== look.avatar;
   look = next;
@@ -80,6 +131,7 @@ const stage = {
     $('input').focus();
   },
   thinking() {
+    called = false;
     fresh = true;
     $('words').textContent = '';
     if (!$('you').dataset.new) $('you').hidden = true;
@@ -115,17 +167,23 @@ const stage = {
     if (!$('words').textContent) bubble(false);
     fadeLater();
   },
-  voice({ state }) {
-    $('talk').classList.toggle('live', state === 'listening' || state === 'wake');
-    if (state === 'listening' || state === 'wake') {
-      avatar.setFace('happy');
-      if (state === 'wake') {
-        $('you').hidden = true;
-        $('words').textContent = 'Mm? I am listening.';
-        bubble(true);
-      }
+  voice({ state, on, reason }) {
+    if (state === 'called') {
+      called = true;
+      stage.voice({ state: 'wake' });
+      avatar.strike('listen');
+    } else if (state === 'wake') {
+      bubble(false);
+      listen(true);
+    } else if (state === 'listening') listen(true);
+    else if (state === 'hearing') $('heard').textContent = on ? 'I hear you' : 'Listening';
+    else {
+      listen(false);
+      if (state !== 'resting') return;
+      fadeLater();
+      if (called && reason === 'timeout') missed();
+      called = false;
     }
-    if (state === 'resting') fadeLater();
   },
   approve({ id, tier, summary, detail, tainted }) {
     approvalId = id;
@@ -148,6 +206,7 @@ const stage = {
   away({ on }) {
     hidden.away = on;
     if (on) {
+      listen(false);
       bubble(false);
       avatar.strike(null);
     }
